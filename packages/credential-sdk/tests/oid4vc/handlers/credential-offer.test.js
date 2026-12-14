@@ -1,0 +1,107 @@
+import {
+  PID_CONFIGURATION_ID, EUDI_PID_SIGNER_KEY_REF, configNow, issuerConfig, jwkSigner, newKeySlot, read, eudiPidSigner,
+} from '../support/helpers.js';
+import { buildIssuer, createMemoryRepositories } from '../support/memory-repositories.js';
+
+describe('issuer.createCredentialOffer', () => {
+  const config = issuerConfig();
+  const claims = { given_name: 'Ada', birth_place: { country: 'UK' }, nationalities: ['GB'] };
+  const offer = {
+    credentialConfigurationId: PID_CONFIGURATION_ID, preAuthorizedCode: 'code-1', claims, credentialSigner: eudiPidSigner(), now: configNow,
+  };
+
+  it('offers every credential configuration with the Pre-Authorized Code', async () => {
+    const issuer = await buildIssuer(config, { repositories: createMemoryRepositories() });
+    const { credentialOfferObject } = await issuer.createCredentialOffer(offer);
+    expect(credentialOfferObject).toMatchObject({
+      credential_issuer: config.issuerUrl,
+      credential_configuration_ids: [PID_CONFIGURATION_ID],
+      grants: { 'urn:ietf:params:oauth:grant-type:pre-authorized_code': { 'pre-authorized_code': 'code-1' } },
+    });
+  });
+
+  it('adds the Transaction Code description and an offer URI when given', async () => {
+    const issuer = await buildIssuer(config, { repositories: createMemoryRepositories() });
+    const credentialOfferUri = `${config.issuerUrl}/offers/1`;
+    const txCode = { input_mode: 'numeric', length: 6 };
+    const { credentialOffer, credentialOfferObject } = await issuer.createCredentialOffer({
+      ...offer, txCode, credentialOfferUri,
+    });
+    expect(credentialOffer).toContain(encodeURIComponent(credentialOfferUri));
+    expect(credentialOfferObject.grants['urn:ietf:params:oauth:grant-type:pre-authorized_code'].tx_code).toEqual(txCode);
+  });
+
+  it('offers only the named credential configuration, even when the issuer has several', async () => {
+    const otherId = 'urn:other:1';
+    const [pid] = Object.entries(config.credentialConfigurations);
+    const issuer = await buildIssuer(
+      { ...config, credentialConfigurations: { ...config.credentialConfigurations, [otherId]: { ...pid[1], vct: otherId } } },
+      { repositories: createMemoryRepositories() },
+    );
+    const { credentialOfferObject } = await issuer.createCredentialOffer({ ...offer, credentialConfigurationId: otherId });
+    expect(credentialOfferObject.credential_configuration_ids).toEqual([otherId]);
+  });
+
+  it('accepts Claim paths into objects and arrays, or none at all', async () => {
+    const issuer = await buildIssuer(config, { repositories: createMemoryRepositories() });
+    await issuer.createCredentialOffer({ ...offer, selectivelyDisclosable: [['given_name'], ['birth_place'], ['birth_place', 'country'], ['nationalities', 0]] });
+    await issuer.createCredentialOffer({ ...offer, selectivelyDisclosable: [] });
+  });
+
+  it.each([
+    ['an unknown configuration', { credentialConfigurationId: 'urn:nope' }],
+    ['a reserved claim name', { claims: { ...claims, cnf: {} } }],
+    ['claims that are not an object', { claims: [] }],
+    ['an empty Claim path', { selectivelyDisclosable: [[]] }],
+    ['a null wildcard', { selectivelyDisclosable: [['nationalities', null]] }],
+    ['a negative index', { selectivelyDisclosable: [['nationalities', -1]] }],
+    ['a non-integer index', { selectivelyDisclosable: [['nationalities', 0.5]] }],
+    ['a path that is not in the claims', { selectivelyDisclosable: [['nope']] }],
+    ['an array index out of range', { selectivelyDisclosable: [['nationalities', 1]] }],
+    ['a string step on an array', { selectivelyDisclosable: [['nationalities', 'x']] }],
+    ['a step inside a string', { selectivelyDisclosable: [['given_name', 'x']] }],
+  ])('refuses %s', async (_what, change) => {
+    const issuer = await buildIssuer(config, { repositories: createMemoryRepositories() });
+    await expect(async () => issuer.createCredentialOffer({ ...offer, ...change })).rejects.toThrow();
+  });
+
+  describe('credential signer', () => {
+    const offerWith = async (credentialSigner, { issuerConfigOverrides, keys } = {}) => {
+      const repositories = createMemoryRepositories();
+      keys?.(repositories.data.keys);
+      const issuer = await buildIssuer(issuerConfig(issuerConfigOverrides), { repositories });
+      return issuer.createCredentialOffer({ ...offer, credentialSigner });
+    };
+
+    it('is required, and must be an x5c signer', async () => {
+      await expect(offerWith(undefined)).rejects.toThrow();
+      await expect(offerWith(jwkSigner())).rejects.toThrow();
+    });
+
+    it('is rejected when its key is not in the Key Repository', async () => {
+      await expect(offerWith(eudiPidSigner(), { keys: (keys) => keys.delete(EUDI_PID_SIGNER_KEY_REF) })).rejects.toThrow();
+    });
+
+    it('is rejected when its key does not match the leaf certificate', async () => {
+      const mismatched = eudiPidSigner({ key: newKeySlot() });
+      await expect(offerWith(mismatched)).rejects.toThrow();
+    });
+
+    it('is rejected when its chain does not validate against the issuer trust anchors', async () => {
+      const { trustAnchors } = issuerConfig();
+      await expect(offerWith(eudiPidSigner(), {
+        issuerConfigOverrides: { trustAnchors: { ...trustAnchors, issuer: [read('test-other-root.pem')] } },
+      })).rejects.toThrow();
+    });
+
+    it('is rejected when the issuer has no issuer trust anchors', async () => {
+      const { issuer: _issuer, ...trustAnchors } = issuerConfig().trustAnchors;
+      await expect(offerWith(eudiPidSigner(), { issuerConfigOverrides: { metadataSigner: undefined, trustAnchors } })).rejects.toThrow();
+    });
+
+    it('is rejected when its chain is expired at the offer time', async () => {
+      const issuer = await buildIssuer(issuerConfig(), { repositories: createMemoryRepositories() });
+      await expect(issuer.createCredentialOffer({ ...offer, now: new Date('2040-01-01T00:00:00Z') })).rejects.toThrow();
+    });
+  });
+});

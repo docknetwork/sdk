@@ -1,0 +1,35 @@
+/**
+ * Protocol values and lifetime defaults. The fixed values are not caller-configurable; `DEFAULT_LIFETIMES` are
+ * the defaults of the optional Issuer Configuration lifetimes.
+ */
+import { JwaContentEncryptionAlgorithm, JwaKeyManagementAlgorithm, JwaSignatureAlgorithm } from '@owf/jose';
+
+/** Replay window of DPoP proofs, fixed by us and passed to the library explicitly so `jtiExpiry` can never drift from what it accepts. */
+export const MAX_PROOF_AGE_SECONDS = 300;
+/** Clock skew accepted on every wallet-supplied JWT; passed explicitly for the same reason as `MAX_PROOF_AGE_SECONDS`. */
+export const SKEW_SECONDS = 30;
+/** The headers a Wallet Attestation travels in; ignored when no Wallet Attestation providers are configured. */
+export const WALLET_ATTESTATION_HEADER = 'OAuth-Client-Attestation';
+export const WALLET_ATTESTATION_POP_HEADER = 'OAuth-Client-Attestation-PoP';
+export const PROOF_TYP = 'openid4vci-proof+jwt';
+
+/** The Node hash each supported JWS algorithm signs with; one entry per supported algorithm. */
+export const SIGNING_HASHES = { [JwaSignatureAlgorithm.ES256]: 'sha256' };
+/** The JWS algorithms we sign with, accept from wallets and advertise in metadata, including what a credential configuration may state in `credential_signing_alg_values_supported`. */
+export const SUPPORTED_SIGNING_ALGS = Object.keys(SIGNING_HASHES);
+/** The JWE key management algorithm of credential request and response encryption. */
+export const ENCRYPTION_ALG = JwaKeyManagementAlgorithm.ECDH_ES;
+/** The JWE content encryption algorithms we accept and advertise. */
+export const ENCRYPTION_ENCS = [JwaContentEncryptionAlgorithm.A128GCM, JwaContentEncryptionAlgorithm.A256GCM];
+/** The credential formats a credential configuration may declare: the ones we can mint. */
+export const SUPPORTED_CREDENTIAL_FORMATS = ['dc+sd-jwt'];
+/** Defaults of the optional lifetimes of the Issuer Configuration. */
+export const DEFAULT_LIFETIMES = {
+  accessTokenTtlSeconds: 300,
+  nonceTtlSeconds: 300,
+  walletAttestationMaxLifetimeSeconds: 86400,
+  keyAttestationMaxAgeSeconds: 300,
+};
+
+/** When a seen `jti` of a proof issued at `iat` (seconds) can be forgotten: once the proof can no longer be accepted. */
+export const jtiExpiry = (iat) => new Date((iat + MAX_PROOF_AGE_SECONDS + SKEW_SECONDS) * 1000);

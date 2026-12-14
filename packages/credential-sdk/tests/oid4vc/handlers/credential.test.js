@@ -1,0 +1,377 @@
+import { createHash } from 'node:crypto';
+import { Oauth2ErrorCodes } from '@openid4vc/oauth2';
+import { compactVerify, exportJWK, importX509 } from 'jose';
+import { SdJwtVcInstance } from '@sd-jwt/sd-jwt-vc';
+
+import {
+  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, EUDI_PID_SIGNER_KEY_REF, b64, newKey, newKeyPair, now, nowSec, pemKeySlot, read, testKeys, eudiPidSigner,
+} from '../support/helpers.js';
+import { generatedChain } from '../support/generated-chain.js';
+import { Oauth2ServerErrorResponseError } from '../../../src/oid4vc/index.js';
+import { override } from '../support/memory-repositories.js';
+import {
+  ISSUER, build, claims, config, createRepositories, jwtPart, receivePid, receivePids, rejection,
+} from './credential-request.js';
+
+const SD = '_sd';
+
+describe('issuer.handleCredentialRequest', () => {
+  it('answers a valid JWE request with a PID bound to the attested key', async () => {
+    const {
+      call, repositories, attested, responseKey,
+    } = await build();
+    const pid = await receivePid(await call(), responseKey);
+
+    const signerKey = await importX509(read('eudi-pid-signer.pem'), 'ES256');
+    const sdJwt = new SdJwtVcInstance({
+      hasher: (d, alg) => createHash(alg.replace('-', '')).update(d).digest(),
+      verifier: async (data, sig) => {
+        await compactVerify(`${data}.${sig}`, signerKey);
+        return true;
+      },
+    });
+    expect(pid.endsWith('~')).toBe(true);
+    await sdJwt.verify(pid, { currentDate: nowSec });
+    const { header, payload } = (await sdJwt.decode(pid)).jwt;
+    expect(header).toMatchObject({ typ: 'dc+sd-jwt', alg: 'ES256', x5c: [b64(read('eudi-pid-signer.pem'))] });
+    expect(payload).toMatchObject({
+      iss: ISSUER, vct: PID_CONFIGURATION_ID, iat: nowSec, nbf: nowSec, exp: nowSec + 86400, _sd_alg: 'sha-256',
+    });
+    expect(payload.cnf.jwk).toMatchObject({ x: attested.jwk.x, y: attested.jwk.y });
+    expect(payload[SD]).toHaveLength(1);
+    expect(await sdJwt.getClaims(pid)).toMatchObject(claims);
+    expect(repositories.state.jtis.map((e) => [e.kind, e.jti])).toEqual([['dpop', 'dpop-jti-1']]);
+    expect(repositories.state.spentNonces).toEqual(['c-nonce-1']);
+    expect(repositories.state.spentSessions).toEqual(['offer-1']);
+    expect(repositories.state.keyFetches).toEqual([REQUEST_ENCRYPTION_KEY_REF, EUDI_PID_SIGNER_KEY_REF]);
+  });
+
+  describe('request-encryption key', () => {
+    it.each([
+      ['deleted', (data) => data.keys.delete(REQUEST_ENCRYPTION_KEY_REF)],
+      ['swapped', (data) => data.keys.set(REQUEST_ENCRYPTION_KEY_REF, newKeyPair().privateJwk)],
+    ])('fails a key %s after save with a plain error', async (_what, change) => {
+      const { call, repositories } = await build();
+      change(repositories.data);
+      const err = await call().then(() => null, (e) => e);
+      expect(err).not.toBeInstanceOf(Oauth2ServerErrorResponseError);
+      expect(err).toBeInstanceOf(Error);
+      expect(repositories.state.spentNonces).toEqual([]);
+    });
+  });
+
+  describe('credential key', () => {
+    it.each([
+      ['deleted', (data) => data.keys.delete(EUDI_PID_SIGNER_KEY_REF)],
+      ['swapped', (data) => data.keys.set(EUDI_PID_SIGNER_KEY_REF, newKeyPair().privateJwk)],
+    ])('fails a key %s after save with a plain error, spending nothing', async (_what, change) => {
+      const { call, repositories } = await build();
+      change(repositories.data);
+      const err = await call().then(() => null, (e) => e);
+      expect(err).not.toBeInstanceOf(Oauth2ServerErrorResponseError);
+      expect(err).toBeInstanceOf(Error);
+      expect(repositories.state.spentNonces).toEqual([]);
+      expect(repositories.state.spentSessions).toEqual([]);
+    });
+
+    it('is not fetched for a request that is rejected earlier', async () => {
+      const { call, repositories } = await build({ cNonce: 'unknown-nonce' });
+      await expect(call()).rejects.toBeInstanceOf(Oauth2ServerErrorResponseError);
+      expect(repositories.state.keyFetches).not.toContain(EUDI_PID_SIGNER_KEY_REF);
+    });
+  });
+
+  it('signs with the chain of the session signer, not an issuer-wide one', async () => {
+    const { leafPem, leafKeyPem } = await generatedChain('digitalSignature');
+    const credentialSigner = eudiPidSigner({ certificateChainPem: [leafPem], key: pemKeySlot(leafKeyPem) });
+    const { call, responseKey } = await build({ repositories: createRepositories({ session: { claims, credentialSigner } }) });
+    const pid = await receivePid(await call(), responseKey);
+    expect(JSON.parse(Buffer.from(pid.split('.')[0], 'base64url')).x5c).toEqual([b64(leafPem)]);
+  });
+
+  it('takes the vct of the requested credential configuration', async () => {
+    const { call, responseKey } = await build({ body: { credential_configuration_id: 'urn:other:1' } });
+    const pid = await receivePid(await call(), responseKey);
+    expect(JSON.parse(Buffer.from(pid.split('.')[1], 'base64url')).vct).toBe('urn:other:1');
+  });
+
+  it('issues a credential with no disclosures when the session has no selectivelyDisclosable', async () => {
+    const { call, responseKey } = await build({ session: { claims } });
+    const pid = await receivePid(await call(), responseKey);
+    expect(pid.split('~').slice(1, -1)).toEqual([]);
+    expect(jwtPart(pid, 1)[SD]).toBeUndefined();
+  });
+
+  it('accepts a proof carrying the attested key as a jwk header', async () => {
+    const attested = await newKey();
+    const { call } = await build({ attested, proofHeader: { jwk: attested.jwk, kid: undefined } });
+    await expect(call()).resolves.toEqual(expect.any(String));
+  });
+
+  describe('batch issuance', () => {
+    const batchConfig = { ...config, batchSize: 3 };
+    const keys = () => Promise.all([newKey(), newKey(), newKey()]);
+
+    it('fetches the request-encryption and credential keys once for the whole batch', async () => {
+      const attestedKeys = await keys();
+      const { call, repositories } = await build({
+        config: batchConfig, attested: attestedKeys[2], attestedKeys: attestedKeys.map((k) => k.jwk), proofHeader: { kid: '2' },
+      });
+      await call();
+      expect(repositories.state.keyFetches).toEqual([REQUEST_ENCRYPTION_KEY_REF, EUDI_PID_SIGNER_KEY_REF]);
+    });
+
+    it('signs every PID of the batch with the session signer', async () => {
+      const attestedKeys = await keys();
+      const { leafPem, leafKeyPem } = await generatedChain('digitalSignature');
+      const credentialSigner = eudiPidSigner({ certificateChainPem: [leafPem], key: pemKeySlot(leafKeyPem) });
+      const { call, responseKey } = await build({
+        config: batchConfig,
+        repositories: createRepositories({ session: { claims, credentialSigner } }),
+        attested: attestedKeys[2],
+        attestedKeys: attestedKeys.map((k) => k.jwk),
+        proofHeader: { kid: '2' },
+      });
+      const pids = await receivePids(await call(), responseKey);
+      pids.forEach((pid) => expect(JSON.parse(Buffer.from(pid.split('.')[0], 'base64url')).x5c).toEqual([b64(leafPem)]));
+    });
+
+    it('mints one PID per attested key, in key order, each with fresh salts', async () => {
+      const attestedKeys = await keys();
+      const { call, repositories, responseKey } = await build({
+        config: batchConfig, attested: attestedKeys[2], attestedKeys: attestedKeys.map((k) => k.jwk), proofHeader: { kid: '2' },
+      });
+      const pids = await receivePids(await call(), responseKey);
+      expect(pids).toHaveLength(3);
+      pids.forEach((pid, i) => expect(jwtPart(pid, 1).cnf.jwk).toMatchObject({ x: attestedKeys[i].jwk.x, y: attestedKeys[i].jwk.y }));
+      const digests = pids.flatMap((pid) => jwtPart(pid, 1)[SD]);
+      expect(new Set(digests).size).toBe(3);
+      const disclosures = pids.map((pid) => pid.split('~')[1]);
+      expect(new Set(disclosures).size).toBe(3);
+      expect(repositories.state.spentNonces).toEqual(['c-nonce-1']);
+      expect(repositories.state.spentSessions).toEqual(['offer-1']);
+    });
+
+    it('mints one PID for one attested key', async () => {
+      const { call, responseKey, repositories } = await build({ config: batchConfig });
+      expect(await receivePids(await call(), responseKey)).toHaveLength(1);
+      expect(repositories.state.spentNonces).toEqual(['c-nonce-1']);
+    });
+
+    it('rejects more attested keys than the batch size', async () => {
+      const attestedKeys = await keys();
+      await rejection({
+        config: { ...config, batchSize: 2 }, attested: attestedKeys[0], attestedKeys: attestedKeys.map((k) => k.jwk),
+      }, Oauth2ErrorCodes.InvalidProof, 400);
+    });
+
+    it('rejects duplicate attested keys', async () => {
+      const attested = await newKey();
+      await rejection({ config: batchConfig, attested, attestedKeys: [attested.jwk, { ...attested.jwk }] }, Oauth2ErrorCodes.InvalidProof, 400);
+    });
+
+    it('rejects several jwt proofs', async () => {
+      const attestedKeys = await keys();
+      const first = await build({
+        config: batchConfig, attested: attestedKeys[0], attestedKeys: attestedKeys.map((k) => k.jwk),
+      });
+      const proofs = [first.body.proofs.jwt[0], first.body.proofs.jwt[0]];
+      await rejection({
+        config: batchConfig, attested: attestedKeys[0], attestedKeys: attestedKeys.map((k) => k.jwk), proofs,
+      }, Oauth2ErrorCodes.InvalidProof, 400);
+    });
+  });
+
+  it('accepts a proof whose kid selects another attested key', async () => {
+    const attestedKeys = [await newKey(), await newKey()];
+    const { call } = await build({
+      config: { ...config, batchSize: 2 }, attested: attestedKeys[1], attestedKeys: attestedKeys.map((k) => k.jwk), proofHeader: { kid: '1' },
+    });
+    await expect(call()).resolves.toEqual(expect.any(String));
+  });
+
+  it('accepts a proof signed by an attested key whatever its kid says', async () => {
+    const attestedKeys = [await newKey(), await newKey()];
+    const { call } = await build({
+      config: { ...config, batchSize: 2 }, attested: attestedKeys[1], attestedKeys: attestedKeys.map((k) => k.jwk), proofHeader: { kid: 'wallet-key' },
+    });
+    await expect(call()).resolves.toEqual(expect.any(String));
+  });
+
+  it('accepts an access token without client_id, with or without a proof iss', async () => {
+    const withIss = await build({ noClientId: true });
+    await expect(withIss.call()).resolves.toBeDefined();
+    const withoutIss = await build({ noClientId: true, proofClaims: { iss: undefined } });
+    await expect(withoutIss.call()).resolves.toBeDefined();
+  });
+
+  it('rejects a proof iss that differs from the token client_id', () => rejection({ proofClaims: { iss: 'someone-else' } }, Oauth2ErrorCodes.InvalidProof));
+
+  it('rejects a missing authorization', () => rejection({ noAuth: true }, Oauth2ErrorCodes.InvalidToken, 401));
+  it('rejects a Bearer token', () => rejection({ scheme: 'Bearer' }, Oauth2ErrorCodes.InvalidToken, 401));
+  it('rejects a token signed by another key', async () => {
+    const other = await newKey();
+    await rejection({ accessSigner: { ...(await exportJWK(other.privateKey)), kid: testKeys.get(config.accessTokenKeyRef).kid } }, Oauth2ErrorCodes.InvalidToken, 401);
+  });
+  it('rejects a token signed by another key carrying its own kid', async () => {
+    const other = await newKey();
+    await rejection({ accessSigner: { ...(await exportJWK(other.privateKey)), kid: 'other' } }, Oauth2ErrorCodes.InvalidToken, 401);
+  });
+  it('rejects an expired token', () => rejection({ tokenNow: new Date(now.getTime() - 3600000) }, Oauth2ErrorCodes.InvalidToken, 401));
+  it('rejects a wrong audience', () => rejection({ tokenAud: 'https://other.example' }, Oauth2ErrorCodes.InvalidToken, 401));
+  it('rejects a wrong issuer', () => rejection({ tokenIss: 'https://other.example' }, Oauth2ErrorCodes.InvalidToken, 401));
+  it('rejects a DPoP key other than cnf.jkt', async () => rejection({ cnfKey: await newKey() }, Oauth2ErrorCodes.InvalidDpopProof, 401));
+  it('rejects a wrong DPoP ath', () => rejection({ ath: 'AAAA' }, Oauth2ErrorCodes.InvalidDpopProof, 401));
+  it('rejects a wrong DPoP htu', () => rejection({ htu: `${ISSUER}/other` }, Oauth2ErrorCodes.InvalidDpopProof, 401));
+  it('registers nothing for a DPoP proof the library rejects', async () => {
+    const { call, repositories } = await build({ htu: `${ISSUER}/other` });
+    await expect(call()).rejects.toMatchObject({ errorResponse: { error: Oauth2ErrorCodes.InvalidDpopProof } });
+    expect(repositories.state.jtis).toEqual([]);
+  });
+  it('rejects a replayed DPoP jti', () => rejection({ registerJti: async () => false }, Oauth2ErrorCodes.InvalidDpopProof, 401));
+  it('lets repositories failures through instead of turning them into OAuth errors', async () => {
+    const boom = new Error('store down');
+    await expect((await build({ registerJti: async () => { throw boom; } })).call()).rejects.toBe(boom);
+    const repositories = override(createRepositories(), 'sessions', { get: async () => { throw boom; } });
+    await expect((await build({ repositories })).call()).rejects.toBe(boom);
+    const spendFails = override(createRepositories(), 'nonces', { spend: async () => { throw boom; } });
+    await expect((await build({ repositories: spendFails })).call()).rejects.toBe(boom);
+  });
+
+  it('rejects an unknown session', async () => {
+    const { call } = await build({ repositories: override(createRepositories(), 'sessions', { get: async () => undefined }) });
+    await expect(call()).rejects.toMatchObject({ errorResponse: { error: Oauth2ErrorCodes.InvalidToken }, status: 401 });
+  });
+  it('rejects an unknown c_nonce', () => rejection({ repositories: override(createRepositories(), 'nonces', { get: async () => undefined }) }, Oauth2ErrorCodes.InvalidNonce, 400));
+  it('rejects an expired c_nonce', () => rejection({
+    repositories: override(createRepositories(), 'nonces', { get: async () => ({ expiresAt: new Date(now.getTime() - 1000) }) }),
+  }, Oauth2ErrorCodes.InvalidNonce, 400));
+
+  it('spends the session once: a replayed request is invalid_token', async () => {
+    const repositories = createRepositories();
+    await expect((await build({ repositories })).call()).resolves.toBeDefined();
+    const err = await (await build({ repositories, dpopJti: 'dpop-jti-2' })).call().catch((e) => e);
+    expect(err.errorResponse.error).toBe(Oauth2ErrorCodes.InvalidToken);
+    expect(repositories.state.spentNonces).toEqual(['c-nonce-1']);
+  });
+  it('answers a lost nonce race like an unknown nonce and spends no session', async () => {
+    const repositories = override(createRepositories(), 'nonces', { spend: async () => false });
+    const err = await (await build({ repositories })).call().catch((e) => e);
+    expect(err.errorResponse.error).toBe(Oauth2ErrorCodes.InvalidNonce);
+    expect(repositories.state.spentSessions).toEqual([]);
+  });
+  it('answers a lost session race like an unknown session', async () => {
+    const repositories = override(createRepositories(), 'sessions', { spend: async () => false });
+    const err = await (await build({ repositories })).call().catch((e) => e);
+    expect(err).toMatchObject({ errorResponse: { error: Oauth2ErrorCodes.InvalidToken }, status: 401, headers: { 'WWW-Authenticate': 'DPoP error="invalid_token"' } });
+  });
+
+  it('rejects a missing Key Attestation as invalid_proof', async () => {
+    const attested = await newKey();
+    await rejection({ attested, noAttestation: true, proofHeader: { jwk: attested.jwk, kid: undefined } }, Oauth2ErrorCodes.InvalidProof, 400);
+  });
+  describe('Key Attestation not required', () => {
+    const configurationsWith = (keyAttestationRequired) => ({
+      [PID_CONFIGURATION_ID]: { ...config.credentialConfigurations[PID_CONFIGURATION_ID], keyAttestationRequired },
+    });
+    const optional = { ...config, credentialConfigurations: configurationsWith(false) };
+    const { keyAttestationProviders: _providers, ...withoutProviders } = config.trustAnchors;
+    const unsupported = { ...optional, trustAnchors: withoutProviders };
+    const ownKey = async () => {
+      const attested = await newKey();
+      return { attested, noAttestation: true, proofHeader: { jwk: attested.jwk, kid: undefined } };
+    };
+    const boundTo = async (o) => {
+      const { call, responseKey } = await build(o);
+      const { cnf } = jwtPart(await receivePid(await call(), responseKey), 1);
+      return cnf.jwk;
+    };
+
+    it('verifies a Key Attestation that is sent', async () => {
+      const { call } = await build({ config: optional });
+      await expect(call()).resolves.toEqual(expect.any(String));
+    });
+    it('rejects a Key Attestation that does not verify', () => rejection({ config: optional, attestationNonce: 'other' }, Oauth2ErrorCodes.InvalidProof));
+    it('binds the credential to the proof jwk when there is no Key Attestation', async () => {
+      const o = await ownKey();
+      expect(await boundTo({ ...o, config: optional })).toMatchObject({ x: o.attested.jwk.x, y: o.attested.jwk.y });
+    });
+    it('rejects a proof that names its key only by kid and has no Key Attestation', async () => {
+      await rejection({ config: optional, noAttestation: true }, Oauth2ErrorCodes.InvalidProof, 400);
+    });
+    it('rejects a Key Attestation when no Key Attestation Trust Anchors are configured', async () => {
+      await rejection({ config: unsupported }, Oauth2ErrorCodes.InvalidProof, 400);
+    });
+    it('binds the credential to the proof jwk when no Key Attestation Trust Anchors are configured', async () => {
+      const o = await ownKey();
+      expect(await boundTo({ ...o, config: unsupported })).toMatchObject({ x: o.attested.jwk.x, y: o.attested.jwk.y });
+    });
+  });
+
+  it('rejects a proof that is not a JWT as invalid_proof', () => rejection({ proofs: ['not-a-jwt'] }, Oauth2ErrorCodes.InvalidProof, 400));
+  it('rejects a body that is neither JSON nor a JWE as invalid_request', async () => {
+    await rejection({ rawBody: 'not.a.jwe' }, Oauth2ErrorCodes.InvalidRequest, 400);
+    await rejection({ rawBody: ['x'] }, Oauth2ErrorCodes.InvalidRequest, 400);
+    await rejection({ rawBody: undefined }, Oauth2ErrorCodes.InvalidRequest, 400);
+    await rejection({ rawBody: '' }, Oauth2ErrorCodes.InvalidRequest, 400);
+  });
+  it('rejects a key attestation nonce that differs from the proof nonce', () => rejection({ attestationNonce: 'other' }, Oauth2ErrorCodes.InvalidProof));
+  it('rejects a key attestation chaining to a wrong anchor', async () => {
+    const other = { ...config, trustAnchors: { ...config.trustAnchors, keyAttestationProviders: [read('test-other-root.pem')] } };
+    await rejection({ config: other }, Oauth2ErrorCodes.InvalidProof);
+  });
+  it('rejects a jwk-signed key attestation', async () => {
+    const attested = await newKey();
+    await rejection({
+      attested, attestationKey: attested.privateKey, attestationHeader: { x5c: undefined, jwk: attested.jwk },
+    }, Oauth2ErrorCodes.InvalidProof);
+  });
+  it('rejects a key attestation older than 300 s', () => rejection({ attestationAge: 400 }, Oauth2ErrorCodes.InvalidProof));
+  it('takes the Key Attestation maximum age from the configuration', async () => {
+    const limited = { ...config, keyAttestationMaxAgeSeconds: 600 };
+    const { call } = await build({ config: limited, attestationAge: 400 });
+    await expect(call()).resolves.toBeDefined();
+    await rejection({ config: limited, attestationAge: 700 }, Oauth2ErrorCodes.InvalidProof);
+  });
+  it('rejects a proof signed by a key that is not attested', async () => {
+    const other = await newKey();
+    await rejection({ proofKey: other, proofHeader: { jwk: other.jwk, kid: undefined } }, Oauth2ErrorCodes.InvalidProof);
+  });
+  it('rejects two attested keys', async () => {
+    const attested = await newKey();
+    await rejection({ attested, attestedKeys: [attested.jwk, (await newKey()).jwk] }, Oauth2ErrorCodes.InvalidProof);
+  });
+  it('rejects two proofs', () => rejection({ body: { proofs: { jwt: ['e30.e30.c2ln', 'e30.e30.c2ln'] } } }, Oauth2ErrorCodes.InvalidProof));
+  it('rejects a non-ES256 proof', async () => {
+    const attested = await newKey('ES384');
+    await rejection({ attested, proofAlg: 'ES384' }, Oauth2ErrorCodes.InvalidProof);
+  });
+  it('rejects an unknown credential_configuration_id', () => rejection({ body: { credential_configuration_id: 'urn:nope' } }, Oauth2ErrorCodes.UnknownCredentialConfiguration));
+  it('rejects response-encryption parameters in a body that is not encrypted', () => rejection({ jwe: false }, Oauth2ErrorCodes.InvalidEncryptionParameters));
+  it('rejects a missing credential_response_encryption', () => rejection({ noResponseEncryption: true }, Oauth2ErrorCodes.InvalidEncryptionParameters));
+  it('rejects a JWE with the wrong kid', () => rejection({ jweHeader: { kid: 'other' } }, Oauth2ErrorCodes.InvalidEncryptionParameters));
+  it('rejects a JWE with another alg', () => rejection({ jweHeader: { alg: 'ECDH-ES+A128KW' } }, Oauth2ErrorCodes.InvalidEncryptionParameters));
+
+  describe('disclosure from Claim paths', () => {
+    const nested = {
+      ...claims, birth_place: { country: 'UK', locality: 'London' }, nationalities: ['GB', 'FR'],
+    };
+    const disclosuresOf = async (selectivelyDisclosable) => {
+      const { call, responseKey } = await build({ repositories: createRepositories({ session: { claims: nested, selectivelyDisclosable } }) });
+      const pid = await receivePid(await call(), responseKey);
+      return pid.split('~').slice(1, -1).map((d) => {
+        const [, ...rest] = JSON.parse(Buffer.from(d, 'base64url'));
+        return rest.length === 2 ? rest : [undefined, rest[0]];
+      });
+    };
+
+    it('discloses nothing when no path is listed', async () => expect(await disclosuresOf([])).toEqual([]));
+    it('discloses a top-level Claim', async () => expect(await disclosuresOf([['given_name']])).toEqual([['given_name', 'Ada']]));
+    it('discloses a whole object as one Claim', async () => expect(await disclosuresOf([['birth_place']]))
+      .toEqual([['birth_place', nested.birth_place]]));
+    it('discloses a nested field on its own', async () => expect(await disclosuresOf([['birth_place', 'country']]))
+      .toEqual([['country', 'UK']]));
+    it('discloses an array element on its own', async () => expect(await disclosuresOf([['nationalities', 1]]))
+      .toEqual([[undefined, 'FR']]));
+  });
+});

@@ -34,7 +34,6 @@ export const withAttestedKeys = (base, maxKeys) => async (signer, ctx) => {
  * @param {Date} now
  * @param {number} maxAgeSeconds The oldest `iat` accepted.
  * @param {number} [batchSize] The advertised Batch Issuance limit; unset means one key.
- * @returns {Promise<void>}
  */
 export async function checkKeyAttestation(proof, cNonce, now, maxAgeSeconds, batchSize = 1) {
   const { payload: { iat, nonce, attested_keys: attestedKeys }, header } = proof.keyAttestation;

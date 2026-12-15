@@ -36,7 +36,6 @@ export const encryptJwe = async (encryptor, data) => {
  * Save-time check of the loaded request-encryption key: it can decrypt with `ENCRYPTION_ALG`.
  * Requests skip it and only create the decrypter.
  * @param {KeyPair} keyPair
- * @returns {Promise<void>}
  * @throws {Error} naming the Key Reference and the failed check
  */
 export async function checkDecryptionKey(keyPair) {

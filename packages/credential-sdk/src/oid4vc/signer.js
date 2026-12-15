@@ -30,7 +30,6 @@ const toX5c = (chainPem) => chainPem.map((pem) => new X509Certificate(pem).raw.t
  * @param {KeyPair} keyPair The config's key, from `loadKeyPair`.
  * @param {SignerConfig} config
  * @param {{ trustAnchors: (string[]|undefined), now: (Date|undefined) }} [context] Needed for an `x5c` signer only.
- * @returns {Promise<void>}
  * @throws {Error} naming the failed check, and the Key Reference once the kind is known
  */
 export async function checkSigner(keyPair, config, { trustAnchors, now } = {}) {

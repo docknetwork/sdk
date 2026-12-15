@@ -8,7 +8,7 @@ describe('verifyX5cChain leaf key usage', () => {
   };
 
   it('accepts a leaf with digitalSignature', async () => {
-    expect((await verify('digitalSignature')).publicKey.asymmetricKeyType).toBe('ec');
+    await expect(verify('digitalSignature')).resolves.toBeUndefined();
   });
 
   it('rejects a leaf with key usage but no digitalSignature', async () => {
@@ -16,6 +16,15 @@ describe('verifyX5cChain leaf key usage', () => {
   });
 
   it('accepts a leaf without a key usage extension', async () => {
-    expect((await verify(undefined)).publicKey.asymmetricKeyType).toBe('ec');
+    await expect(verify(undefined)).resolves.toBeUndefined();
+  });
+});
+
+describe('verifyX5cChain leaf binding', () => {
+  it('rejects an untrusted leaf wrapped around a trusted certificate', async () => {
+    const trusted = await generatedChain('digitalSignature');
+    const [evil] = (await generatedChain('digitalSignature')).leafX5c;
+    const x5c = [evil, trusted.leafX5c[0], evil];
+    await expect(verifyX5cChain(x5c, { trustAnchors: parseTrustAnchors([trusted.caPem]) })).rejects.toThrow();
   });
 });

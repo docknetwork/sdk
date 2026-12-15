@@ -12,7 +12,6 @@ import { oauthError } from './oauth-error.js';
  * @param {*} [verified.clientAttestation]
  * @param {*} [verified.clientAttestationPop]
  * @param {number} maxLifetimeSeconds
- * @returns {void}
  */
 export function checkWalletAttestation(verified, maxLifetimeSeconds) {
   const { clientAttestation, clientAttestationPop } = verified ?? {};
@@ -32,7 +31,6 @@ export function checkWalletAttestation(verified, maxLifetimeSeconds) {
  *
  * @param {object} verified The library's `clientAttestation` result, checked by `checkWalletAttestation`.
  * @param {JtiRepository} jtis The jti repository.
- * @returns {Promise<void>}
  */
 export async function preventWalletAttestationReplay({ clientAttestationPop }, jtis) {
   const { jti, iat } = clientAttestationPop.payload;

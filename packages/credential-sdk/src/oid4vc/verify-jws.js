@@ -2,7 +2,7 @@ import { createPublicKey } from 'node:crypto';
 import { assertKeyAllowedForSignatureAlgorithm } from '@owf/jose';
 import { SUPPORTED_SIGNING_ALGS } from './constants.js';
 import { verifyWith } from './key.js';
-import { verifyX5cChain } from './verify-x5c-chain.js';
+import { readCertificate, verifyX5cChain } from './verify-x5c-chain.js';
 
 /** @import { VerifyJwsCallback } from '@owf/jose' */
 /** @import { TrustAnchor } from './verify-x5c-chain.js' */
@@ -23,8 +23,9 @@ export function createVerifyJws({ trustAnchors, now }) {
   return async (signer, { signingInputBytes, signature }) => {
     if (!SUPPORTED_SIGNING_ALGS.includes(signer.alg) || (signer.method !== 'x5c' && signer.method !== 'jwk')) return { verified: false };
     try {
+      if (signer.method === 'x5c') await verifyX5cChain(signer.x5c, { trustAnchors, now });
       const publicKey = signer.method === 'x5c'
-        ? (await verifyX5cChain(signer.x5c, { trustAnchors, now })).publicKey
+        ? readCertificate(signer.x5c[0]).publicKey
         : createPublicKey({ key: signer.publicJwk, format: 'jwk' });
       // The library binds a `jwk` signer by the key it embedded, so hand that back as given.
       const signerJwk = signer.method === 'x5c' ? publicKey.export({ format: 'jwk' }) : signer.publicJwk;

@@ -1,8 +1,9 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { calculateJwkThumbprint, decodeJwt, decodeProtectedHeader } from 'jose';
 import { createIssuer, createIssuerConfig } from '../../../src/oid4vc/index.js';
+import { SUPPORTED_SIGNING_ALGS } from '../../../src/oid4vc/constants.js';
 import { buildIssuer, createMemoryRepositories } from '../support/memory-repositories.js';
-import { generatedChain } from '../support/generated-chain.js';
+import { generatedCaWithKey, generatedChain } from '../support/generated-chain.js';
 import {
   INVALID_KIDS, PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, EUDI_PID_SIGNER_KEY_REF, configNow, issuerConfig, jwkSigner, newKeyPair, newKeyRef, pemKeyRef, read, testKeys, eudiPidSigner,
 } from '../support/helpers.js';
@@ -11,7 +12,7 @@ const check = (config, keyRepository = createMemoryRepositories().keys) => creat
 const checkNow = (config) => createIssuerConfig(config, { keyRepository: createMemoryRepositories().keys });
 const rejects = (config, keyRepository) => expect(check(config, keyRepository)).rejects.toThrow();
 const repositoryWith = (keyRef, value) => ({ get: async (ref) => (ref === keyRef ? value : testKeys.get(ref)) });
-const otherCurveKey = generateKeyPairSync('ec', { namedCurve: 'P-384' }).privateKey;
+const unsupportedKey = generateKeyPairSync('x25519').privateKey;
 const FORMAT = 'dc+sd-jwt';
 const thumbprintOf = (keyRef) => {
   const {
@@ -90,9 +91,9 @@ describe('createIssuerConfig', () => {
       return rejects(config, repositoryWith(config[slot].keyRef, '-----BEGIN PRIVATE KEY-----'));
     });
 
-    it.each(slots)('rejects a %s key that is not EC P-256', (slot) => {
+    it.each(slots)('rejects a %s key of a type outside the algorithm table', (slot) => {
       const config = distinctConfig();
-      return rejects(withSigner(config, slot, { ...config[slot], keyRef: 'p384' }), repositoryWith('p384', { ...otherCurveKey.export({ format: 'jwk' }), kid: 'k' }));
+      return rejects(withSigner(config, slot, { ...config[slot], keyRef: 'x25519' }), repositoryWith('x25519', { ...unsupportedKey.export({ format: 'jwk' }), kid: 'k' }));
     });
 
     it('rejects a x5c signer whose key does not match its leaf certificate', async () => {
@@ -175,7 +176,7 @@ describe('createIssuerConfig', () => {
     it('rejects a key that is not in the repository', () => rejects(issuerConfig(), repositoryWith(REQUEST_ENCRYPTION_KEY_REF, undefined)));
     it('rejects a key that is not a JWK', async () => {
       await rejects(issuerConfig(), repositoryWith(REQUEST_ENCRYPTION_KEY_REF, '-----BEGIN PRIVATE KEY-----'));
-      await rejects(issuerConfig(), repositoryWith(REQUEST_ENCRYPTION_KEY_REF, otherCurveKey));
+      await rejects(issuerConfig(), repositoryWith(REQUEST_ENCRYPTION_KEY_REF, unsupportedKey));
     });
     it('rejects the old nested key object', () => rejects(issuerConfig({ credentialRequestEncryption: { key: { keyRef: REQUEST_ENCRYPTION_KEY_REF }, required: true } })));
     it('publishes the stored kid as is', async () => {
@@ -232,7 +233,11 @@ describe('createIssuerConfig', () => {
     });
 
     it('serves the stored jwks as given, without reading a key', async () => {
-      const storedJwks = { keys: [{ kty: 'EC', crv: 'P-256', x: 'x', y: 'y', kid: 'stored', alg: 'ES256', use: 'sig' }] };
+      const storedJwks = {
+        keys: [{
+          kty: 'EC', crv: 'P-256', x: 'x', y: 'y', kid: 'stored', alg: 'ES256', use: 'sig',
+        }],
+      };
       const repositories = createMemoryRepositories();
       const config = { ...(await check(issuerConfig())), jwks: storedJwks };
       expect(createIssuer(config, { repositories }).jwks).toEqual(storedJwks);
@@ -251,7 +256,7 @@ describe('createIssuerConfig', () => {
 
     it.each(INVALID_KIDS)('rejects a key whose stored kid is %j', (kid) => reject('bad-kid', repositoryWith('bad-kid', { ...newKeyPair().privateJwk, kid })));
 
-    it('rejects a key that is not EC P-256', () => reject('p384', repositoryWith('p384', { ...otherCurveKey.export({ format: 'jwk' }), kid: 'k' })));
+    it('rejects a key of a type outside the algorithm table', () => reject('x25519', repositoryWith('x25519', { ...unsupportedKey.export({ format: 'jwk' }), kid: 'k' })));
 
     it('rejects a public JWK', () => {
       const { publicJwk } = newKeyPair();
@@ -299,11 +304,15 @@ describe('createIssuerConfig', () => {
       expect(await published(withAlgs(['ES256']))).toEqual([['ES256'], ['ES256']]);
     });
 
+    it('accepts every supported algorithm', async () => {
+      expect(await published(withAlgs(SUPPORTED_SIGNING_ALGS))).toEqual(Array(2).fill(SUPPORTED_SIGNING_ALGS));
+    });
+
     it('is omitted when absent', async () => {
       expect(await published(withAlgs(undefined))).toEqual([undefined, undefined]);
     });
 
-    it.each([[[]], [['ES384']], [['ES256', 'none']], ['ES256']])('rejects %j', (algs) => expect(check(withAlgs(algs))).rejects.toThrow());
+    it.each([[[]], [['RS256']], [['ES256', 'none']], ['ES256']])('rejects %j', (algs) => expect(check(withAlgs(algs))).rejects.toThrow());
   });
 
   it('treats Wallet Attestation providers as optional, but not when required', async () => {
@@ -354,6 +363,19 @@ describe('createIssuerConfig', () => {
       await rejects(issuerConfig({ trustAnchors: { ...base, [key]: [...base[key], leafPem] } }));
     },
   );
+
+  describe.each(['issuer', 'walletAttestationProviders', 'keyAttestationProviders'])('%s trust anchor key type', (key) => {
+    const withAnchor = async (keyType) => {
+      const base = issuerConfig().trustAnchors;
+      return issuerConfig({ trustAnchors: { ...base, [key]: [...base[key], await generatedCaWithKey(keyType)] } });
+    };
+
+    it.each(['secp256k1', 'Ed25519', 'Ed448', 'brainpoolP256r1'])('rejects a %s CA', async (keyType) => rejects(await withAnchor(keyType)));
+
+    it.each(['P-256', 'P-384', 'rsa', 'rsa-pss'])('accepts a %s CA', async (keyType) => {
+      await expect(check(await withAnchor(keyType))).resolves.toBeDefined();
+    });
+  });
 
   it.each([
     'accessTokenTtlSeconds', 'nonceTtlSeconds', 'walletAttestationMaxLifetimeSeconds', 'keyAttestationMaxAgeSeconds',

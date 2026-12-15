@@ -82,7 +82,7 @@ const buildBody = async (o, proofs) => {
 
 const buildHeaders = async (o, dpopKey, accessToken) => {
   const dpopJwt = await dpop({
-    key: dpopKey, htu: o.htu ?? CREDENTIAL_URL, now, accessToken, claims: { jti: o.dpopJti ?? 'dpop-jti-1', ...(o.ath && { ath: o.ath }) },
+    key: dpopKey, htu: o.htu ?? CREDENTIAL_URL, now, accessToken, claims: { jti: o.dpopJti ?? 'dpop-jti-1', ...(o.ath && { ath: o.ath }) }, header: o.dpopAlg && { alg: o.dpopAlg },
   });
   const headers = new Headers();
   if (!o.noAuth) headers.set('Authorization', `${o.scheme ?? SupportedAuthenticationScheme.DPoP} ${accessToken}`);

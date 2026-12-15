@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, createPrivateKey } from 'node:crypto';
 import { Oauth2ErrorCodes } from '@openid4vc/oauth2';
 import {
   calculateJwkThumbprint, compactVerify, decodeProtectedHeader, exportJWK, importX509,
@@ -341,6 +341,13 @@ describe('issuer.handleCredentialRequest', () => {
       attested, attestationKey: attested.privateKey, attestationHeader: { x5c: undefined, jwk: attested.jwk },
     }, Oauth2ErrorCodes.InvalidProof);
   });
+  it.each([['RS256', 'rsa'], ['EdDSA', 'Ed25519']])('rejects a Key Attestation in the unsupported algorithm %s', async (alg, keyType) => {
+    const chain = await generatedChain('digitalSignature', keyType, [now]);
+    const trustAnchors = { ...config.trustAnchors, keyAttestationProviders: [chain.caPem] };
+    await rejection({
+      config: { ...config, trustAnchors }, attestationKey: createPrivateKey(chain.leafKeyPem), attestationHeader: { alg, x5c: chain.leafX5c },
+    }, Oauth2ErrorCodes.InvalidProof);
+  });
   it('rejects a key attestation older than 300 s', () => rejection({ attestationAge: 400 }, Oauth2ErrorCodes.InvalidProof));
   it('takes the Key Attestation maximum age from the configuration', async () => {
     const limited = { ...config, keyAttestationMaxAgeSeconds: 600 };
@@ -357,9 +364,9 @@ describe('issuer.handleCredentialRequest', () => {
     await rejection({ attested, attestedKeys: [attested.jwk, (await newKey()).jwk] }, Oauth2ErrorCodes.InvalidProof);
   });
   it('rejects two proofs', () => rejection({ body: { proofs: { jwt: ['e30.e30.c2ln', 'e30.e30.c2ln'] } } }, Oauth2ErrorCodes.InvalidProof));
-  it('rejects a non-ES256 proof', async () => {
-    const attested = await newKey('ES384');
-    await rejection({ attested, proofAlg: 'ES384' }, Oauth2ErrorCodes.InvalidProof);
+  it.each(['RS256', 'EdDSA'])('rejects a proof in the unsupported algorithm %s', async (alg) => {
+    const attested = await newKey(alg);
+    await rejection({ attested, proofAlg: alg }, Oauth2ErrorCodes.InvalidProof);
   });
   it('rejects an unknown credential_configuration_id', () => rejection({ body: { credential_configuration_id: 'urn:nope' } }, Oauth2ErrorCodes.UnknownCredentialConfiguration));
   it('rejects response-encryption parameters in a body that is not encrypted', () => rejection({ jwe: false }, Oauth2ErrorCodes.InvalidEncryptionParameters));

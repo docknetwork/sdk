@@ -3,7 +3,7 @@
  * `header` override single members (an `undefined` value drops one). Keys are `{ privateKey, jwk }`
  * as `newKey` makes them; a provider is `{ key, x5c }` like `walletProvider`.
  */
-import { randomUUID } from 'node:crypto';
+import { KeyObject, randomUUID, sign as nodeSign } from 'node:crypto';
 import { CompactEncrypt, SignJWT, importJWK } from 'jose';
 import { sha256 } from './helpers.js';
 
@@ -11,9 +11,17 @@ import { sha256 } from './helpers.js';
 export const CLIENT_ID = 'eudiw-abca';
 
 const seconds = (date) => Math.floor(date.getTime() / 1000);
-const sign = async (payload, header, key) => new SignJWT(payload)
-  .setProtectedHeader({ alg: 'ES256', ...header })
-  .sign(await key);
+/** `jose` cannot sign ES256K or Ed448, so those are signed with `node:crypto`. */
+const NODE_SIGNED = { ES256K: ['sha256', { dsaEncoding: 'ieee-p1363' }], Ed448: [null, {}] };
+const sign = async (payload, header, key) => {
+  const protectedHeader = { alg: 'ES256', ...header };
+  const signingKey = await key;
+  if (!(protectedHeader.alg in NODE_SIGNED)) return new SignJWT(payload).setProtectedHeader(protectedHeader).sign(signingKey);
+  const [hash, options] = NODE_SIGNED[protectedHeader.alg];
+  const input = [protectedHeader, payload].map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.');
+  const nodeKey = signingKey instanceof KeyObject ? signingKey : KeyObject.from(signingKey);
+  return `${input}.${nodeSign(hash, Buffer.from(input), { key: nodeKey, ...options }).toString('base64url')}`;
+};
 
 /** Wallet Attestation (`OAuth-Client-Attestation`), signed by the Wallet Provider over the wallet's `cnf` key. */
 export const walletAttestation = ({

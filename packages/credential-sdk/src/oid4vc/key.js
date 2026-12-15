@@ -3,18 +3,16 @@ import {
 } from 'node:crypto';
 import { calculateJwkThumbprint } from 'jose';
 import { base64UrlToUint8Array, uint8ArrayToBase64Url } from '@owf/identity-common';
-import { signatureAlgorithmCurves } from '@owf/jose';
-import { SIGNING_HASHES } from './constants.js';
+import { KEY_ALGS, SIGNING_HASHES, SIGN_OPTIONS } from './constants.js';
 
 /** @import { Jwk } from '@owf/jose' */
 /** @import { KeyObject } from 'node:crypto' */
 /** @import { KeyRepository } from './create-issuer.js' */
 
-const DSA_ENCODING = 'ieee-p1363';
-
 /**
- * @typedef {{keyRef: string, privateKey: KeyObject, publicKey: KeyObject, kid: string}} KeyPair A key read from the Key Repository:
- *   the public key is derived from the private one, `kid` is the stored one or the key's RFC 7638 thumbprint.
+ * @typedef {{keyRef: string, privateKey: KeyObject, publicKey: KeyObject, kid: string, alg: (string|undefined)}} KeyPair A key read from the Key Repository:
+ *   the public key is derived from the private one, `kid` is the stored one or the key's RFC 7638 thumbprint, `alg` the stored one
+ *   or the default signing algorithm of the key's curve or type from `KEY_ALGS`. `alg` is not checked: see `checkSigner`.
  */
 
 /**
@@ -36,7 +34,11 @@ export async function loadKeyPair(keys, keyRef) {
   const publicKey = createPublicKey(privateKey);
   if (stored.kid !== undefined && (typeof stored.kid !== 'string' || stored.kid === '')) throw new Error(`private key "${keyRef}" has a kid that is not a non-empty string`);
   return {
-    keyRef, privateKey, publicKey, kid: stored.kid ?? await calculateJwkThumbprint(publicKey.export({ format: 'jwk' })),
+    keyRef,
+    privateKey,
+    publicKey,
+    kid: stored.kid ?? await calculateJwkThumbprint(publicKey.export({ format: 'jwk' })),
+    alg: stored.alg ?? KEY_ALGS[stored.crv ?? stored.kty],
   };
 }
 
@@ -50,11 +52,6 @@ export const publishedJwk = ({ publicKey, kid }, { alg, use }) => ({
   ...publicKey.export({ format: 'jwk' }), kid, alg, use,
 });
 
-const CURVE_ALGS = Object.fromEntries(Object.entries(signatureAlgorithmCurves).map(([alg, crv]) => [crv, alg]));
-
-/** The JWS algorithm a key signs with, by its curve; `undefined` when none. @param {KeyObject} publicKey @returns {(string|undefined)} */
-export const signingAlg = (publicKey) => CURVE_ALGS[publicKey.export({ format: 'jwk' }).crv];
-
 /**
  * Signs with a private key: the base64url JWS signature of the bytes.
  * @param {KeyObject} privateKey
@@ -62,7 +59,7 @@ export const signingAlg = (publicKey) => CURVE_ALGS[publicKey.export({ format: '
  * @returns {function(Uint8Array): Promise<string>}
  */
 export function signWith(privateKey, alg) {
-  return async (bytes) => uint8ArrayToBase64Url(sign(SIGNING_HASHES[alg], bytes, { key: privateKey, dsaEncoding: DSA_ENCODING }));
+  return async (bytes) => uint8ArrayToBase64Url(sign(SIGNING_HASHES[alg], bytes, { key: privateKey, ...SIGN_OPTIONS }));
 }
 
 /**
@@ -73,4 +70,4 @@ export function signWith(privateKey, alg) {
  * @param {string} signature
  * @returns {boolean}
  */
-export const verifyWith = (publicKey, alg, bytes, signature) => verify(SIGNING_HASHES[alg], bytes, { key: publicKey, dsaEncoding: DSA_ENCODING }, base64UrlToUint8Array(signature));
+export const verifyWith = (publicKey, alg, bytes, signature) => verify(SIGNING_HASHES[alg], bytes, { key: publicKey, ...SIGN_OPTIONS }, base64UrlToUint8Array(signature));

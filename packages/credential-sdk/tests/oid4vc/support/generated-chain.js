@@ -1,45 +1,86 @@
-import { KeyObject, randomBytes, webcrypto } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, webcrypto } from 'node:crypto';
 import { createCertificate } from '@owf/x509';
 
-const ALG = { name: 'ECDSA', namedCurve: 'P-256' };
+const CA_ALG = { name: 'ECDSA', namedCurve: 'P-256' };
 
 async function buildCertificate({
-  cn, key, issuer, keyUsage, basicConstraints,
+  cn, spki, issuer, keyUsage, basicConstraints, validAt,
 }) {
-  const signer = issuer ?? { key, certificate: undefined };
   return createCertificate({
     subject: [['commonName', cn]],
-    subjectPublicKey: new Uint8Array(await webcrypto.subtle.exportKey('spki', key.publicKey)),
-    issuerCertificate: signer.certificate?.der,
+    subjectPublicKey: spki,
+    issuerCertificate: issuer.certificate?.der,
     serialNumber: `01${randomBytes(8).toString('hex')}`,
-    notBefore: new Date(Date.now() - 86400000),
-    notAfter: new Date(Date.now() + 86400000),
+    notBefore: new Date(Math.min(...validAt.map((d) => d.getTime())) - 86400000),
+    notAfter: new Date(Math.max(...validAt.map((d) => d.getTime())) + 86400000),
     signatureAlgorithm: 'ES256',
     basicConstraints,
     keyUsage,
-    signer: async (tbs) => new Uint8Array(await webcrypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, signer.key.privateKey, tbs)),
+    signer: async (tbs) => new Uint8Array(await webcrypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, issuer.key.privateKey, tbs)),
   });
 }
 
+const LEAF_KEYS = {
+  rsa: () => generateKeyPairSync('rsa', { modulusLength: 2048 }),
+  'rsa-pss': () => generateKeyPairSync('rsa-pss', { modulusLength: 2048 }),
+  Ed25519: () => generateKeyPairSync('ed25519'),
+  Ed448: () => generateKeyPairSync('ed448'),
+};
+const generateKey = (type) => LEAF_KEYS[type]?.() ?? generateKeyPairSync('ec', { namedCurve: type });
+
 /**
- * A fresh CA and a leaf it signed, valid now, generated at test time.
+ * A fresh P-256 CA and a leaf it signed, generated at test time.
  * @param {'digitalSignature'|'keyCertSign'} [keyUsage] The leaf's key usage; omit for a leaf without the extension.
+ * @param {string} [leafCurve] The leaf key's curve: `P-256`, `P-384`, `P-521`, `secp256k1`, `Ed25519` or `Ed448`; `rsa` for a 2048-bit RSA key.
+ * @param {Date[]} [validAt] Times the chain must be valid at; it is valid from a day before the earliest to a day after the latest.
  * @returns {Promise<{ caPem: string, leafPem: string, leafKeyPem: string, leafX5c: string[] }>}
  */
-export async function generatedChain(keyUsage) {
-  const caKey = await webcrypto.subtle.generateKey(ALG, true, ['sign', 'verify']);
-  const leafKey = await webcrypto.subtle.generateKey(ALG, true, ['sign', 'verify']);
-  const ca = await buildCertificate({ cn: 'Test CA', key: caKey, basicConstraints: { cA: true } });
+export async function generatedChain(keyUsage, leafCurve = 'P-256', validAt = [new Date()]) {
+  const caKey = await webcrypto.subtle.generateKey(CA_ALG, true, ['sign', 'verify']);
+  const leafKey = generateKey(leafCurve);
+  const ca = await buildCertificate({
+    cn: 'Test CA',
+    spki: new Uint8Array(await webcrypto.subtle.exportKey('spki', caKey.publicKey)),
+    issuer: { key: caKey },
+    basicConstraints: { cA: true },
+    validAt,
+  });
   const leaf = await buildCertificate({
     cn: 'Test Leaf',
-    key: leafKey,
+    spki: new Uint8Array(leafKey.publicKey.export({ type: 'spki', format: 'der' })),
     issuer: { key: caKey, certificate: ca },
     keyUsage: keyUsage ? [keyUsage] : [],
+    validAt,
   });
   return {
     caPem: ca.pem,
     leafPem: leaf.pem,
-    leafKeyPem: KeyObject.from(leafKey.privateKey).export({ type: 'pkcs8', format: 'pem' }),
+    leafKeyPem: leafKey.privateKey.export({ type: 'pkcs8', format: 'pem' }),
     leafX5c: [Buffer.from(leaf.der).toString('base64')],
   };
+}
+
+/**
+ * A CA certificate whose own key is of the given type, for exercising trust-anchor key checks. @owf/x509 cannot sign
+ * with secp256k1, Ed25519 or Ed448, so a P-256 root signs it; only the anchor's subject key matters.
+ * @param {string} keyType A `generatedChain` `leafCurve`, `rsa-pss`, or any Node EC curve name such as `brainpoolP256r1`.
+ * @returns {Promise<string>} The CA certificate PEM.
+ */
+export async function generatedCaWithKey(keyType) {
+  const root = await webcrypto.subtle.generateKey(CA_ALG, true, ['sign', 'verify']);
+  const rootCert = await buildCertificate({
+    cn: 'Test Root',
+    spki: new Uint8Array(await webcrypto.subtle.exportKey('spki', root.publicKey)),
+    issuer: { key: root },
+    basicConstraints: { cA: true },
+    validAt: [new Date()],
+  });
+  const cert = await buildCertificate({
+    cn: 'Test Anchor',
+    spki: new Uint8Array(generateKey(keyType).publicKey.export({ type: 'spki', format: 'der' })),
+    issuer: { key: root, certificate: rootCert },
+    basicConstraints: { cA: true },
+    validAt: [new Date()],
+  });
+  return cert.pem;
 }

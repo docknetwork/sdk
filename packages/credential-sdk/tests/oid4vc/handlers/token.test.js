@@ -1,9 +1,11 @@
+import { createPrivateKey } from 'node:crypto';
 import { Oauth2ErrorCodes, SupportedAuthenticationScheme } from '@openid4vc/oauth2';
 import { SignJWT, calculateJwkThumbprint, decodeJwt } from 'jose';
 
 import {
   issuerConfig, newKey, now, nowSec, read, walletProvider,
 } from '../support/helpers.js';
+import { generatedChain } from '../support/generated-chain.js';
 import { CLIENT_ID, dpop, walletAttestation } from '../support/wallet-items.js';
 import { Oauth2ServerErrorResponseError } from '../../../src/oid4vc/index.js';
 import { override } from '../support/memory-repositories.js';
@@ -175,13 +177,22 @@ describe('issuer.handleTokenRequest', () => {
     expect((await verifyAccessToken(response.access_token)).payload.cnf.jkt).toBe(await calculateJwkThumbprint(dpopKey.jwk));
   });
   it('rejects a DPoP with the wrong htu', () => rejection({ htu: 'https://issuer.example/other' }, Oauth2ErrorCodes.InvalidDpopProof));
-  it('rejects a non-ES256 DPoP', async () => {
-    const key = await newKey('ES384');
-    await rejection({ dpopKey: key, dpopAlg: 'ES384' }, Oauth2ErrorCodes.InvalidDpopProof);
+  it.each(['RS256', 'EdDSA'])('rejects a DPoP in the unsupported algorithm %s', async (alg) => {
+    const key = await newKey(alg);
+    await rejection({ dpopKey: key, dpopAlg: alg }, Oauth2ErrorCodes.InvalidDpopProof);
   });
-  it('rejects a non-ES256 PoP', async () => {
-    const key = await newKey('ES384');
-    await rejection({ popKey: key, popAlg: 'ES384' }, Oauth2ErrorCodes.InvalidClient);
+  it.each([['RS256', 'rsa'], ['EdDSA', 'Ed25519']])('rejects a Wallet Attestation in the unsupported algorithm %s', async (alg, keyType) => {
+    const chain = await generatedChain('digitalSignature', keyType, [now]);
+    const walletKey = await newKey();
+    const wia = await walletAttestation({
+      provider: { x5c: chain.leafX5c, key: createPrivateKey(chain.leafKeyPem) }, cnfJwk: walletKey.jwk, now, header: { alg },
+    });
+    const trustAnchors = { ...config.trustAnchors, walletAttestationProviders: [chain.caPem] };
+    await rejection({ config: { ...config, trustAnchors }, walletKey, wia }, Oauth2ErrorCodes.InvalidClient);
+  });
+  it.each(['RS256', 'EdDSA'])('rejects a PoP in the unsupported algorithm %s', async (alg) => {
+    const key = await newKey(alg);
+    await rejection({ popKey: key, popAlg: alg }, Oauth2ErrorCodes.InvalidClient);
   });
 
   it('rejects a replayed PoP jti', async () => {

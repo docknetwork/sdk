@@ -88,7 +88,7 @@ export function createIssuer(config, { repositories }) {
     /**
      * A Credential Offer for one credential configuration, with a Pre-Authorized Code grant. Checks the
      * configuration, `claims`, the Claim paths and the credential signer (key in the Key Repository and matching its leaf,
-     * chain validating against `trustAnchors.issuer`) before anything is stored, and rejects with a plain `Error` naming the failed check.
+     * chain validating against `trustAnchors.issuer`, algorithm in the configuration's `credential_signing_alg_values_supported` when set) before anything is stored, and rejects with a plain `Error` naming the failed check.
      * @param {object} options
      * @param {string} options.credentialConfigurationId
      * @param {string} options.preAuthorizedCode
@@ -110,6 +110,11 @@ export function createIssuer(config, { repositories }) {
       if (credentialSigner?.kind !== 'x5c') throw new Error('credentialSigner must be an x5c signer');
       const keyPair = await loadKeyPair(repositories.keys, credentialSigner.keyRef);
       await checkSigner(keyPair, credentialSigner, { trustAnchors: config.trustAnchors.issuer, now });
+      const advertised = issuerMetadata.credential_configurations_supported[credentialConfigurationId]?.credential_signing_alg_values_supported;
+      const { alg } = keyPair;
+      if (advertised && !advertised.includes(alg)) {
+        throw new Error(`credential configuration "${credentialConfigurationId}" advertises ${advertised.join(', ')}; the signer's private key "${credentialSigner.keyRef}" signs with ${alg}`);
+      }
       return openid4vciIssuer.createCredentialOffer({
         issuerMetadata: libraryIssuerMetadata,
         credentialConfigurationIds: [credentialConfigurationId],

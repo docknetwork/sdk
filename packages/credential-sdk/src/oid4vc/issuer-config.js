@@ -26,7 +26,7 @@ import { accessTokenSignerConfig, checkSigner, createSigner } from './signer.js'
  * @property {Array<CredentialDisplay>} [display] Non-empty when given.
  * @property {number} validitySeconds
  * @property {boolean} [keyAttestationRequired] Needs `trustAnchors.keyAttestationProviders`; default false.
- * @property {Array<string>} [credential_signing_alg_values_supported] Non-empty list of supported signing algorithms (`ES256`); published as given, omitted when unset.
+ * @property {Array<string>} [credential_signing_alg_values_supported] Non-empty list of supported signing algorithms (`SUPPORTED_SIGNING_ALGS`); published as given, omitted when unset.
  */
 
 /**
@@ -86,6 +86,9 @@ const checkTrustAnchors = (trustAnchors) => {
       let cert;
       try { cert = readCertificate(pem); } catch { throw new Error(`trustAnchors.${key} has an entry that is not a parsable certificate`); }
       if (!cert.ca) throw new Error(`trustAnchors.${key} has an entry that is not a CA certificate`);
+      // pkijs verifies certificate signatures only for RSA (plain or PSS) and the NIST ECDSA curves.
+      const { asymmetricKeyType: type, asymmetricKeyDetails: details } = cert.publicKey;
+      if (!(type === 'rsa' || type === 'rsa-pss' || (type === 'ec' && ['prime256v1', 'secp384r1', 'secp521r1'].includes(details.namedCurve)))) throw new Error(`trustAnchors.${key} has a CA certificate whose key is not RSA or a NIST ECDSA curve`);
     });
   });
 };

@@ -45,8 +45,8 @@ describe('issuer metadata', () => {
     const { authorizationServerMetadata: advertised } = await issuerPromise;
     expect(advertised).toMatchObject({
       token_endpoint_auth_methods_supported: ['attest_jwt_client_auth'],
-      client_attestation_signing_alg_values_supported: ['ES256'],
-      client_attestation_pop_signing_alg_values_supported: ['ES256'],
+      client_attestation_signing_alg_values_supported: ['ES256', 'ES384', 'ES512', 'ES256K', 'PS256', 'PS384', 'PS512', 'Ed25519', 'Ed448'],
+      client_attestation_pop_signing_alg_values_supported: ['ES256', 'ES384', 'ES512', 'ES256K', 'PS256', 'PS384', 'PS512', 'Ed25519', 'Ed448'],
     });
     const { walletAttestationProviders: _providers, ...anchors } = config.trustAnchors;
     const bare = await buildIssuer(issuerConfig({ walletAttestationRequired: undefined, trustAnchors: anchors }), { repositories: createMemoryRepositories() });

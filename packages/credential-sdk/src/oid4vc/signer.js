@@ -1,5 +1,6 @@
 import { X509Certificate } from 'node:crypto';
-import { publishedJwk, signWith, signingAlg } from './key.js';
+import { assertKeyAllowedForSignatureAlgorithm } from '@owf/jose';
+import { publishedJwk, signWith } from './key.js';
 import { SUPPORTED_SIGNING_ALGS } from './constants.js';
 import { parseTrustAnchors, verifyX5cChain } from './verify-x5c-chain.js';
 
@@ -35,10 +36,14 @@ const toX5c = (chainPem) => chainPem.map((pem) => new X509Certificate(pem).raw.t
 export async function checkSigner(keyPair, config, { trustAnchors, now } = {}) {
   const kind = config?.kind;
   if (kind !== 'x5c' && kind !== 'jwk') throw new Error(`unknown signer kind: ${kind}`);
-  const { keyRef, publicKey } = keyPair;
-  const alg = signingAlg(publicKey);
+  const { keyRef, publicKey, alg } = keyPair;
   if (!SUPPORTED_SIGNING_ALGS.includes(alg)) {
-    throw new Error(`private key "${keyRef}" signs with ${alg ?? 'no algorithm'}; supported: ${SUPPORTED_SIGNING_ALGS.join(', ')}`);
+    throw new Error(`private key "${keyRef}" signs with ${alg ?? 'no algorithm'}, which is unsupported; supported: ${SUPPORTED_SIGNING_ALGS.join(', ')}`);
+  }
+  try {
+    assertKeyAllowedForSignatureAlgorithm({ jwk: publicKey.export({ format: 'jwk' }), alg });
+  } catch (e) {
+    throw new Error(`private key "${keyRef}" signs with ${alg}, which does not fit the key: ${e.message}`);
   }
   if (kind === 'jwk') return;
   if (trustAnchors === undefined) throw new Error(`x5c signer of private key "${keyRef}" needs trustAnchors.issuer`);
@@ -64,7 +69,7 @@ export async function checkSigner(keyPair, config, { trustAnchors, now } = {}) {
  * @returns {Signer}
  */
 export function createSigner(keyPair, config) {
-  const alg = signingAlg(keyPair.publicKey);
+  const { alg } = keyPair;
   let description;
   let signerJwk;
   if (config.kind === 'jwk') {

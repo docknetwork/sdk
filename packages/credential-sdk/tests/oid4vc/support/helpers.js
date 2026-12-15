@@ -19,6 +19,10 @@ export const nowSec = Math.floor(now.getTime() / 1000);
 
 /** A fresh key pair: the private key for signing or decrypting, the public key as a JWK. */
 export const newKey = async (alg = 'ES256') => {
+  if (alg === 'ES256K' || alg === 'Ed448') { // `jose` cannot generate secp256k1 or Ed448 keys
+    const { privateKey, publicKey } = alg === 'Ed448' ? generateKeyPairSync('ed448') : generateKeyPairSync('ec', { namedCurve: 'secp256k1' });
+    return { privateKey, jwk: publicKey.export({ format: 'jwk' }) };
+  }
   const { privateKey, publicKey } = await generateKeyPair(alg, { extractable: true });
   return { privateKey, jwk: await exportJWK(publicKey) };
 };
@@ -63,8 +67,8 @@ export const newKeyRef = (header, keyRef = `key-${randomUUID()}`) => {
 };
 
 /** The Key Reference of a PEM private key stored in `testKeys`. */
-export const pemKeyRef = (pem, keyRef = `key-${randomUUID()}`) => {
-  testKeys.set(keyRef, createPrivateKey(pem).export({ format: 'jwk' }));
+export const pemKeyRef = (pem, keyRef = `key-${randomUUID()}`, alg) => {
+  testKeys.set(keyRef, { ...createPrivateKey(pem).export({ format: 'jwk' }), ...(alg && { alg }) });
   return keyRef;
 };
 

@@ -1,6 +1,6 @@
 import { Oauth2ErrorCodes } from '@openid4vc/oauth2';
 import { decodeJwt } from 'jose';
-import { jtiExpiry } from './constants.js';
+import { JTI_RETENTION_SECONDS } from './constants.js';
 import { oauthError } from './oauth-error.js';
 
 /** @import { JtiRepository } from './create-issuer.js' */
@@ -19,7 +19,7 @@ import { oauthError } from './oauth-error.js';
  */
 export async function preventDpopReplay(headers, jtis, rejection) {
   const { jti, iat } = decodeJwt(headers.get('DPoP'));
-  if (!await jtis.register({ jti, expiresAt: jtiExpiry(iat), kind: 'dpop' })) {
+  if (!await jtis.register({ jti, expiresAt: new Date((iat + JTI_RETENTION_SECONDS) * 1000), kind: 'dpop' })) {
     throw oauthError(Oauth2ErrorCodes.InvalidDpopProof, `Dpop jwt with jti value '${jti}' has already been used.`, rejection);
   }
 }

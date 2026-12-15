@@ -1,5 +1,5 @@
 import { Oauth2ErrorCodes } from '@openid4vc/oauth2';
-import { SUPPORTED_SIGNING_ALGS, jtiExpiry } from './constants.js';
+import { JTI_RETENTION_SECONDS, SUPPORTED_SIGNING_ALGS } from './constants.js';
 import { oauthError } from './oauth-error.js';
 
 /** @import { JtiRepository } from './create-issuer.js' */
@@ -36,7 +36,7 @@ export function checkWalletAttestation(verified, maxLifetimeSeconds) {
  */
 export async function preventWalletAttestationReplay({ clientAttestationPop }, jtis) {
   const { jti, iat } = clientAttestationPop.payload;
-  if (!await jtis.register({ jti, expiresAt: jtiExpiry(iat), kind: 'client-attestation-pop' })) {
+  if (!await jtis.register({ jti, expiresAt: new Date((iat + JTI_RETENTION_SECONDS) * 1000), kind: 'client-attestation-pop' })) {
     throw oauthError(Oauth2ErrorCodes.InvalidClient, 'Client attestation PoP has already been used', { status: 401 });
   }
 }

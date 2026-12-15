@@ -5,7 +5,7 @@ import {
 } from 'jose';
 import { Oauth2ServerErrorResponseError } from '../../../src/oid4vc/index.js';
 import {
-  PID_CONFIGURATION_ID, issuerConfig, newKey, now, nowSec, requestEncryptionKey, testKeys, eudiPidSigner, walletProvider,
+  PID_CONFIGURATION_ID, issuerConfig, newKey, now, nowSec, requestEncryptionPublicJwk, testKeys, eudiPidSigner, walletProvider,
 } from '../support/helpers.js';
 import {
   CLIENT_ID, dpop, encryptRequest, jwtProof, keyAttestation,
@@ -93,7 +93,7 @@ const buildHeaders = async (o, dpopKey, accessToken) => {
 const wireBodyOf = async (o, body) => {
   if ('rawBody' in o) return o.rawBody;
   return o.jwe ?? true
-    ? encryptRequest({ body, issuerJwk: requestEncryptionKey.publicJwk, header: o.jweHeader })
+    ? encryptRequest({ body, issuerJwk: requestEncryptionPublicJwk, header: o.jweHeader })
     : body;
 };
 
@@ -101,7 +101,7 @@ const wireBodyOf = async (o, body) => {
 export async function build(o = {}) {
   const attested = o.attested ?? await newKey();
   const dpopKey = o.dpopKey ?? await newKey();
-  const accessToken = await signAccessToken(o, dpopKey);
+  const accessToken = o.accessToken ?? await signAccessToken(o, dpopKey);
   const proofs = await buildProofs(o, attested, o.cNonce ?? 'c-nonce-1');
   const { body, responseKey } = await buildBody(o, proofs);
   const headers = await buildHeaders(o, dpopKey, accessToken);

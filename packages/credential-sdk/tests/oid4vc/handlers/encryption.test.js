@@ -1,5 +1,5 @@
 import { Oauth2ErrorCodes } from '@openid4vc/oauth2';
-import { issuerConfig, requestEncryptionKey } from '../support/helpers.js';
+import { REQUEST_ENCRYPTION_KEY_REF, issuerConfig } from '../support/helpers.js';
 import { buildIssuer, createMemoryRepositories } from '../support/memory-repositories.js';
 import {
   build, config as baseConfig, receivePids, rejection,
@@ -7,7 +7,7 @@ import {
 
 const configFor = (req, res) => issuerConfig({
   accessTokenKeyRef: baseConfig.accessTokenKeyRef,
-  credentialRequestEncryption: req === undefined ? undefined : { key: requestEncryptionKey, required: req },
+  credentialRequestEncryption: req === undefined ? undefined : { keyRef: REQUEST_ENCRYPTION_KEY_REF, required: req },
   credentialResponseEncryption: res === undefined ? undefined : { required: res },
 });
 

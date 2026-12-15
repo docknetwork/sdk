@@ -41,12 +41,12 @@ testKeys.set(EUDI_PID_SIGNER_KEY_REF, eudiPidSignerPrivateKey.export({ format: '
 export const eudiPidSigner = (overrides) => ({
   kind: 'x5c',
   certificateChainPem: [read(EUDI_PID_SIGNER_PEM)],
-  key: { keyRef: EUDI_PID_SIGNER_KEY_REF, publicJwk: createPublicKey(eudiPidSignerPrivateKey).export({ format: 'jwk' }) },
+  keyRef: EUDI_PID_SIGNER_KEY_REF,
   ...overrides,
 });
 const walletProviderCa = () => [read('test-wallet-provider-ca.pem')];
 
-/** A fresh EC P-256 key pair as JWKs sharing one `kid`. */
+/** A fresh EC P-256 key pair as JWKs; both carry `header`, by default a random `kid`. */
 export const newKeyPair = (header) => {
   const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const h = { kid: randomUUID(), ...header };
@@ -56,33 +56,39 @@ export const newKeyPair = (header) => {
   };
 };
 
-/** A key slot `{ keyRef, publicJwk }` over a fresh P-256 key, whose private half is in `testKeys`. */
-export const newKeySlot = (keyRef = `key-${randomUUID()}`) => {
-  const { privateJwk, publicJwk } = newKeyPair();
-  testKeys.set(keyRef, privateJwk);
-  return { keyRef, publicJwk };
+/** The Key Reference of a fresh P-256 key stored in `testKeys`; `header` replaces its default `kid`. */
+export const newKeyRef = (header, keyRef = `key-${randomUUID()}`) => {
+  testKeys.set(keyRef, newKeyPair(header).privateJwk);
+  return keyRef;
 };
 
-/** A key slot over a PEM private key, whose JWK is in `testKeys`. */
-export const pemKeySlot = (pem, keyRef = `key-${randomUUID()}`) => {
-  const privateKey = createPrivateKey(pem);
-  testKeys.set(keyRef, privateKey.export({ format: 'jwk' }));
-  return { keyRef, publicJwk: createPublicKey(privateKey).export({ format: 'jwk' }) };
+/** The Key Reference of a PEM private key stored in `testKeys`. */
+export const pemKeyRef = (pem, keyRef = `key-${randomUUID()}`) => {
+  testKeys.set(keyRef, createPrivateKey(pem).export({ format: 'jwk' }));
+  return keyRef;
 };
 
-/** The request-encryption key of every test config. */
+/** The request-encryption key of every test config, and its public JWK as a wallet gets it. */
 export const REQUEST_ENCRYPTION_KEY_REF = 'request-encryption-key';
-export const requestEncryptionKey = newKeySlot(REQUEST_ENCRYPTION_KEY_REF);
+newKeyRef(undefined, REQUEST_ENCRYPTION_KEY_REF);
+const requestEncryptionPrivateJwk = testKeys.get(REQUEST_ENCRYPTION_KEY_REF);
+export const requestEncryptionPublicJwk = {
+  ...createPublicKey(createPrivateKey({ key: requestEncryptionPrivateJwk, format: 'jwk' })).export({ format: 'jwk' }),
+  kid: requestEncryptionPrivateJwk.kid,
+};
+
+/** Stored `kid` values a Key Repository key must be rejected for. */
+export const INVALID_KIDS = ['', 7, null, {}];
 
 /** A `jwk`-kind signer over a fresh P-256 key. */
-export const jwkSigner = () => ({ kind: 'jwk', key: newKeySlot() });
+export const jwkSigner = (header) => ({ kind: 'jwk', keyRef: newKeyRef(header) });
 
 /** A valid issuer config over the fixture signer (a demo PID signer chain under PID Issuer CA 02, the EUDI reference CA). */
 export const issuerConfig = (overrides = {}) => ({
   issuerUrl: `${ISSUER}/oid4vc/issuer`,
   metadataSigner: eudiPidSigner(),
-  accessTokenKeyRef: newKeySlot().keyRef,
-  credentialRequestEncryption: { key: requestEncryptionKey, required: true },
+  accessTokenKeyRef: newKeyRef(),
+  credentialRequestEncryption: { keyRef: REQUEST_ENCRYPTION_KEY_REF, required: true },
   credentialResponseEncryption: { required: true },
   walletAttestationRequired: true,
   trustAnchors: {

@@ -3,70 +3,57 @@ import {
 } from 'node:crypto';
 import { calculateJwkThumbprint } from 'jose';
 import { base64UrlToUint8Array, uint8ArrayToBase64Url } from '@owf/identity-common';
-import { signatureAlgorithmCurves, zPublicJwk } from '@owf/jose';
+import { signatureAlgorithmCurves } from '@owf/jose';
 import { SIGNING_HASHES } from './constants.js';
 
 /** @import { Jwk } from '@owf/jose' */
 /** @import { KeyObject } from 'node:crypto' */
-/** @import { KeyConfig, KeyRepository } from './create-issuer.js' */
+/** @import { KeyRepository } from './create-issuer.js' */
 
 const DSA_ENCODING = 'ieee-p1363';
 
 /**
- * Whether two public JWKs are the same key, whatever their other members (RFC 7638 thumbprints).
- * @param {Jwk} a @param {Jwk} b @returns {Promise<boolean>}
- */
-export const isSameKey = async (a, b) => await calculateJwkThumbprint(a) === await calculateJwkThumbprint(b);
-
-/**
- * @typedef {{keyRef: string, privateKey: KeyObject, publicJwk: Jwk}} LoadedKey A key read from the Key Repository.
- *   `publicJwk` has only the key's public members, and `kid` when there is one.
+ * @typedef {{keyRef: string, privateKey: KeyObject, publicKey: KeyObject, kid: string}} KeyPair A key read from the Key Repository:
+ *   the public key is derived from the private one, `kid` is the stored one or the key's RFC 7638 thumbprint.
  */
 
 /**
- * Reads a key from the Key Repository. `publicJwk` is computed from the private key. Its `kid` comes from the
- * config's `publicJwk` when one is given (after checking it is a public JWK of this key), else from the stored key.
- * Which algorithms the key can be used with is checked by whoever uses it.
+ * Reads a key pair from the Key Repository. Which algorithms the key can be used with is checked by whoever uses it.
  * @param {KeyRepository} keys
- * @param {KeyConfig} [key]
- * @returns {Promise<LoadedKey>}
- * @throws {Error} naming the Key Reference when a given `publicJwk` is not a public JWK, the key is missing,
- *   not a private JWK, or does not match the given `publicJwk`
+ * @param {string} keyRef
+ * @returns {Promise<KeyPair>}
+ * @throws {Error} naming the Key Reference when the key is missing, not a private key, or has a stored `kid` that is not a non-empty string
  */
-export async function loadKey(keys, { keyRef, publicJwk } = {}) {
-  if (publicJwk !== undefined) {
-    const parsed = zPublicJwk.safeParse(publicJwk);
-    if (!parsed.success) throw new Error(`key "${keyRef}" publicJwk is not a public JWK: ${parsed.error.issues[0].message}`);
-  }
-  const jwk = typeof keyRef === 'string' && keyRef !== '' ? await keys.get(keyRef) : undefined;
-  if (jwk === undefined) throw new Error(`key "${keyRef}" is not in the key repository`);
+export async function loadKeyPair(keys, keyRef) {
+  const stored = typeof keyRef === 'string' && keyRef !== '' ? await keys.get(keyRef) : undefined;
+  if (stored === undefined) throw new Error(`private key "${keyRef}" is not in the Key Repository`);
   let privateKey;
   try {
-    privateKey = createPrivateKey({ key: jwk, format: 'jwk' });
+    privateKey = createPrivateKey({ key: stored, format: 'jwk' });
   } catch (e) {
-    throw new Error(`key "${keyRef}" is not usable: ${e.message}`);
+    throw new Error(`private key "${keyRef}" is not usable: ${e.message}`);
   }
-  const keyJwk = createPublicKey(privateKey).export({ format: 'jwk' });
-  if (publicJwk !== undefined && !await isSameKey(keyJwk, publicJwk)) {
-    throw new Error(`key "${keyRef}" does not match its publicJwk`);
-  }
-  const { kid } = publicJwk ?? jwk;
+  const publicKey = createPublicKey(privateKey);
+  if (stored.kid !== undefined && (typeof stored.kid !== 'string' || stored.kid === '')) throw new Error(`private key "${keyRef}" has a kid that is not a non-empty string`);
   return {
-    keyRef,
-    privateKey,
-    publicJwk: { ...keyJwk, ...(typeof kid === 'string' && kid !== '' && { kid }) },
+    keyRef, privateKey, publicKey, kid: stored.kid ?? await calculateJwkThumbprint(publicKey.export({ format: 'jwk' })),
   };
 }
 
-/** @param {LoadedKey} key @throws {Error} naming the Key Reference unless the key has a `kid` */
-export function checkHasKid({ keyRef, publicJwk }) {
-  if (publicJwk.kid === undefined) throw new Error(`key "${keyRef}" must have a kid`);
-}
+/**
+ * The published form of a key: its public JWK with its `kid`, `alg` and `use`. The one place a key becomes a JWK.
+ * @param {KeyPair} keyPair
+ * @param {{ alg: string, use: string }} usage
+ * @returns {Jwk}
+ */
+export const publishedJwk = ({ publicKey, kid }, { alg, use }) => ({
+  ...publicKey.export({ format: 'jwk' }), kid, alg, use,
+});
 
 const CURVE_ALGS = Object.fromEntries(Object.entries(signatureAlgorithmCurves).map(([alg, crv]) => [crv, alg]));
 
-/** The JWS algorithm a key signs with, by its curve; `undefined` when none. @param {Jwk} jwk @returns {(string|undefined)} */
-export const signingAlg = ({ crv }) => CURVE_ALGS[crv];
+/** The JWS algorithm a key signs with, by its curve; `undefined` when none. @param {KeyObject} publicKey @returns {(string|undefined)} */
+export const signingAlg = (publicKey) => CURVE_ALGS[publicKey.export({ format: 'jwk' }).crv];
 
 /**
  * Signs with a private key: the base64url JWS signature of the bytes.

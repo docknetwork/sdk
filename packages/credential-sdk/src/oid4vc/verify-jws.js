@@ -23,12 +23,13 @@ export function createVerifyJws({ trustAnchors, now }) {
   return async (signer, { signingInputBytes, signature }) => {
     if (!SUPPORTED_SIGNING_ALGS.includes(signer.alg) || (signer.method !== 'x5c' && signer.method !== 'jwk')) return { verified: false };
     try {
-      const signerJwk = signer.method === 'x5c'
-        ? (await verifyX5cChain(signer.x5c, { trustAnchors, now })).publicJwk
-        : signer.publicJwk;
+      const publicKey = signer.method === 'x5c'
+        ? (await verifyX5cChain(signer.x5c, { trustAnchors, now })).publicKey
+        : createPublicKey({ key: signer.publicJwk, format: 'jwk' });
+      // The library binds a `jwk` signer by the key it embedded, so hand that back as given.
+      const signerJwk = signer.method === 'x5c' ? publicKey.export({ format: 'jwk' }) : signer.publicJwk;
       assertKeyAllowedForSignatureAlgorithm({ jwk: signerJwk, alg: signer.alg });
-      const key = createPublicKey({ key: signerJwk, format: 'jwk' });
-      return verifyWith(key, signer.alg, signingInputBytes, signature) ? { verified: true, signerJwk } : { verified: false };
+      return verifyWith(publicKey, signer.alg, signingInputBytes, signature) ? { verified: true, signerJwk } : { verified: false };
     } catch {
       return { verified: false };
     }

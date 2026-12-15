@@ -2,7 +2,7 @@ import { X509Certificate } from 'node:crypto';
 import { parseCertificate } from '@owf/x509';
 import * as pkijs from 'pkijs';
 
-/** @import { Jwk } from '@owf/jose' */
+/** @import { KeyObject } from 'node:crypto' */
 
 /**
  * Reads a certificate given as PEM or standard base64 DER; throws when it is not one.
@@ -23,7 +23,7 @@ const toPkijs = (cert) => pkijs.Certificate.fromBER(cert.raw);
  */
 export const parseTrustAnchors = (pems) => pems.map((pem) => ({ certificate: toPkijs(readCertificate(pem)) }));
 
-/** @typedef {{ publicJwk: Jwk }} VerifyX5cChainResult The leaf's public key as a JWK. */
+/** @typedef {{ publicKey: KeyObject }} VerifyX5cChainResult The leaf's public key. */
 
 /**
  * Validates an `x5c` certificate chain against CA anchors at `now`, throwing on any failure. The leaf
@@ -44,7 +44,6 @@ export async function verifyX5cChain(x5c, { trustAnchors, now = new Date() }) {
   if (keyUsage && !keyUsage.includes('digitalSignature')) {
     throw new Error('leaf certificate lacks the digitalSignature key usage');
   }
-  const publicJwk = chain[0].publicKey.export({ format: 'jwk' });
 
   const certs = chain.map(toPkijs);
   const engine = new pkijs.CertificateChainValidationEngine({
@@ -55,5 +54,5 @@ export async function verifyX5cChain(x5c, { trustAnchors, now = new Date() }) {
   const { result, resultMessage } = await engine.verify();
   if (!result) throw new Error(`x5c chain validation failed: ${resultMessage}`);
 
-  return { publicJwk };
+  return { publicKey: chain[0].publicKey };
 }

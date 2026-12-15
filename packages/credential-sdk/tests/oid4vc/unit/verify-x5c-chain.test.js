@@ -8,7 +8,7 @@ describe('verifyX5cChain leaf key usage', () => {
   };
 
   it('accepts a leaf with digitalSignature', async () => {
-    await expect(verify('digitalSignature')).resolves.toMatchObject({ publicJwk: { kty: 'EC' } });
+    expect((await verify('digitalSignature')).publicKey.asymmetricKeyType).toBe('ec');
   });
 
   it('rejects a leaf with key usage but no digitalSignature', async () => {
@@ -16,6 +16,6 @@ describe('verifyX5cChain leaf key usage', () => {
   });
 
   it('accepts a leaf without a key usage extension', async () => {
-    await expect(verify(undefined)).resolves.toMatchObject({ publicJwk: { kty: 'EC' } });
+    expect((await verify(undefined)).publicKey.asymmetricKeyType).toBe('ec');
   });
 });

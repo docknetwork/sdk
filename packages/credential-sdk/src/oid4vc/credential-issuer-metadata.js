@@ -1,8 +1,11 @@
 import { Openid4vciVersion } from '@openid4vc/openid4vci';
-import { ENCRYPTION_ALG, ENCRYPTION_ENCS, SUPPORTED_SIGNING_ALGS } from './constants.js';
+import { publishedJwk } from './key.js';
+import {
+  ENCRYPTION_ALG, ENCRYPTION_ENCS, ENCRYPTION_USAGE, SUPPORTED_SIGNING_ALGS,
+} from './constants.js';
 
 /** @import { IssuerConfig } from './issuer-config.js' */
-/** @import { Jwk } from '@owf/jose' */
+/** @import { KeyPair } from './key.js' */
 /** @import { Openid4vciIssuer } from '@openid4vc/openid4vci' */
 
 /**
@@ -10,9 +13,9 @@ import { ENCRYPTION_ALG, ENCRYPTION_ENCS, SUPPORTED_SIGNING_ALGS } from './const
  * and published as given. A credential configuration advertises `key_attestations_required` only when it requires one.
  * @param {IssuerConfig} config
  * @param {Openid4vciIssuer} openid4vciIssuer The library object that creates the document.
- * @param {{ requestEncryptionJwk: (Jwk|undefined) }} keys What the loaded keys publish; the request-encryption key only when configured.
+ * @param {{ requestEncryptionKey: (KeyPair|undefined) }} keys The loaded request-encryption key, only when configured.
  */
-export function buildCredentialIssuerMetadata(config, openid4vciIssuer, { requestEncryptionJwk }) {
+export function buildCredentialIssuerMetadata(config, openid4vciIssuer, { requestEncryptionKey }) {
   const {
     issuerUrl, display, credentialConfigurations, batchSize, credentialRequestEncryption, credentialResponseEncryption,
   } = config;
@@ -23,7 +26,7 @@ export function buildCredentialIssuerMetadata(config, openid4vciIssuer, { reques
     display,
     ...(credentialRequestEncryption && {
       credential_request_encryption: {
-        jwks: { keys: [requestEncryptionJwk] },
+        jwks: { keys: [publishedJwk(requestEncryptionKey, ENCRYPTION_USAGE)] },
         enc_values_supported: ENCRYPTION_ENCS,
         encryption_required: credentialRequestEncryption.required,
       },

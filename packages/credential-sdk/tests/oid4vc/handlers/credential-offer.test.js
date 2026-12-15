@@ -1,5 +1,5 @@
 import {
-  PID_CONFIGURATION_ID, EUDI_PID_SIGNER_KEY_REF, configNow, issuerConfig, jwkSigner, newKeySlot, read, eudiPidSigner,
+  INVALID_KIDS, PID_CONFIGURATION_ID, EUDI_PID_SIGNER_KEY_REF, configNow, issuerConfig, jwkSigner, newKeyRef, read, eudiPidSigner,
 } from '../support/helpers.js';
 import { buildIssuer, createMemoryRepositories } from '../support/memory-repositories.js';
 
@@ -83,8 +83,14 @@ describe('issuer.createCredentialOffer', () => {
     });
 
     it('is rejected when its key does not match the leaf certificate', async () => {
-      const mismatched = eudiPidSigner({ key: newKeySlot() });
+      const mismatched = eudiPidSigner({ keyRef: newKeyRef() });
       await expect(offerWith(mismatched)).rejects.toThrow();
+    });
+
+    it.each(INVALID_KIDS)('is rejected when its key has the stored kid %j', async (kid) => {
+      await expect(offerWith(eudiPidSigner(), {
+        keys: (keys) => keys.set(EUDI_PID_SIGNER_KEY_REF, { ...keys.get(EUDI_PID_SIGNER_KEY_REF), kid }),
+      })).rejects.toThrow();
     });
 
     it('is rejected when its chain does not validate against the issuer trust anchors', async () => {

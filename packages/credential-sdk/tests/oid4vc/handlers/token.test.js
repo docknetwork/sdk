@@ -2,7 +2,7 @@ import { Oauth2ErrorCodes, SupportedAuthenticationScheme } from '@openid4vc/oaut
 import { SignJWT, calculateJwkThumbprint, decodeJwt } from 'jose';
 
 import {
-  issuerConfig, newKey, newKeyPair, now, nowSec, read, walletProvider,
+  issuerConfig, newKey, now, nowSec, read, walletProvider,
 } from '../support/helpers.js';
 import { CLIENT_ID, dpop, walletAttestation } from '../support/wallet-items.js';
 import { Oauth2ServerErrorResponseError } from '../../../src/oid4vc/index.js';
@@ -51,7 +51,6 @@ describe('issuer.handleTokenRequest', () => {
 
   it.each([
     ['deleted', (data, keyRef) => data.keys.delete(keyRef)],
-    ['swapped', (data, keyRef) => data.keys.set(keyRef, newKeyPair().privateJwk)],
   ])('fails a key %s after save with a plain error, leaving the code redeemable', async (_what, change) => {
     const { call, repositories } = await build();
     change(repositories.data, config.accessTokenKeyRef);

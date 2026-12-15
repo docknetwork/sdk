@@ -1,14 +1,17 @@
 import { createHash } from 'node:crypto';
 import { Oauth2ErrorCodes } from '@openid4vc/oauth2';
-import { compactVerify, exportJWK, importX509 } from 'jose';
+import {
+  calculateJwkThumbprint, compactVerify, decodeProtectedHeader, exportJWK, importX509,
+} from 'jose';
 import { SdJwtVcInstance } from '@sd-jwt/sd-jwt-vc';
 
 import {
-  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, EUDI_PID_SIGNER_KEY_REF, b64, newKey, newKeyPair, now, nowSec, pemKeySlot, read, testKeys, eudiPidSigner,
+  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, newKeyRef, EUDI_PID_SIGNER_KEY_REF, b64, newKey, now, nowSec, pemKeyRef, read, testKeys, eudiPidSigner,
 } from '../support/helpers.js';
 import { generatedChain } from '../support/generated-chain.js';
 import { Oauth2ServerErrorResponseError } from '../../../src/oid4vc/index.js';
-import { override } from '../support/memory-repositories.js';
+import { buildIssuer, override } from '../support/memory-repositories.js';
+import { build as buildTokenRequest } from './token-request.js';
 import {
   ISSUER, build, claims, config, createRepositories, jwtPart, receivePid, receivePids, rejection,
 } from './credential-request.js';
@@ -46,10 +49,23 @@ describe('issuer.handleCredentialRequest', () => {
     expect(repositories.state.keyFetches).toEqual([REQUEST_ENCRYPTION_KEY_REF, EUDI_PID_SIGNER_KEY_REF]);
   });
 
+  it('accepts the access token of a key without a stored kid, published and issued under its thumbprint', async () => {
+    const keyRef = newKeyRef({ kid: undefined });
+    const tokenConfig = { ...config, accessTokenKeyRef: keyRef };
+    const { call: requestToken, walletKey } = await buildTokenRequest({ config: tokenConfig });
+    const { access_token: accessToken } = await requestToken();
+    const { jwks } = await buildIssuer(tokenConfig, { repositories: createRepositories() });
+    const { kid } = jwks.keys[0];
+    expect(kid).toBe(await calculateJwkThumbprint(jwks.keys[0]));
+    expect(decodeProtectedHeader(accessToken).jwk.kid).toBe(kid);
+
+    const { call, responseKey } = await build({ config: tokenConfig, accessToken, dpopKey: walletKey });
+    expect(await receivePid(await call(), responseKey)).toEqual(expect.any(String));
+  });
+
   describe('request-encryption key', () => {
     it.each([
       ['deleted', (data) => data.keys.delete(REQUEST_ENCRYPTION_KEY_REF)],
-      ['swapped', (data) => data.keys.set(REQUEST_ENCRYPTION_KEY_REF, newKeyPair().privateJwk)],
     ])('fails a key %s after save with a plain error', async (_what, change) => {
       const { call, repositories } = await build();
       change(repositories.data);
@@ -63,7 +79,6 @@ describe('issuer.handleCredentialRequest', () => {
   describe('credential key', () => {
     it.each([
       ['deleted', (data) => data.keys.delete(EUDI_PID_SIGNER_KEY_REF)],
-      ['swapped', (data) => data.keys.set(EUDI_PID_SIGNER_KEY_REF, newKeyPair().privateJwk)],
     ])('fails a key %s after save with a plain error, spending nothing', async (_what, change) => {
       const { call, repositories } = await build();
       change(repositories.data);
@@ -83,7 +98,7 @@ describe('issuer.handleCredentialRequest', () => {
 
   it('signs with the chain of the session signer, not an issuer-wide one', async () => {
     const { leafPem, leafKeyPem } = await generatedChain('digitalSignature');
-    const credentialSigner = eudiPidSigner({ certificateChainPem: [leafPem], key: pemKeySlot(leafKeyPem) });
+    const credentialSigner = eudiPidSigner({ certificateChainPem: [leafPem], keyRef: pemKeyRef(leafKeyPem) });
     const { call, responseKey } = await build({ repositories: createRepositories({ session: { claims, credentialSigner } }) });
     const pid = await receivePid(await call(), responseKey);
     expect(JSON.parse(Buffer.from(pid.split('.')[0], 'base64url')).x5c).toEqual([b64(leafPem)]);
@@ -124,7 +139,7 @@ describe('issuer.handleCredentialRequest', () => {
     it('signs every PID of the batch with the session signer', async () => {
       const attestedKeys = await keys();
       const { leafPem, leafKeyPem } = await generatedChain('digitalSignature');
-      const credentialSigner = eudiPidSigner({ certificateChainPem: [leafPem], key: pemKeySlot(leafKeyPem) });
+      const credentialSigner = eudiPidSigner({ certificateChainPem: [leafPem], keyRef: pemKeyRef(leafKeyPem) });
       const { call, responseKey } = await build({
         config: batchConfig,
         repositories: createRepositories({ session: { claims, credentialSigner } }),

@@ -1,6 +1,6 @@
 import { decodeJwt, decodeProtectedHeader } from 'jose';
 import {
-  PID_CONFIGURATION_ID, issuerConfig, testKeys,
+  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, issuerConfig, testKeys,
 } from '../support/helpers.js';
 import { buildIssuer, createMemoryRepositories } from '../support/memory-repositories.js';
 
@@ -29,7 +29,7 @@ describe('issuer metadata', () => {
       }],
     });
     expect(metadata.credential_request_encryption.jwks.keys)
-      .toEqual([expect.objectContaining({ kid: config.credentialRequestEncryption.key.publicJwk.kid, alg: 'ECDH-ES', use: 'enc' })]);
+      .toEqual([expect.objectContaining({ kid: testKeys.get(REQUEST_ENCRYPTION_KEY_REF).kid, alg: 'ECDH-ES', use: 'enc' })]);
     expect(metadata.credential_request_encryption.jwks.keys[0].d).toBeUndefined();
     const pid = metadata.credential_configurations_supported[PID_CONFIGURATION_ID];
     expect(pid).toMatchObject({ vct: PID_CONFIGURATION_ID, scope: PID_CONFIGURATION_ID });
@@ -109,7 +109,7 @@ describe('issuer metadata', () => {
 
   it('fails with a plain error when the metadata key is gone from the repository', async () => {
     const repositories = createMemoryRepositories();
-    repositories.data.keys.delete(config.metadataSigner.key.keyRef);
+    repositories.data.keys.delete(config.metadataSigner.keyRef);
     await expect(buildIssuer(config, { repositories, keyRepository: repositories.keys })).rejects.toThrow();
   });
 

@@ -2,17 +2,14 @@ import {
   CompactEncrypt, compactDecrypt, decodeProtectedHeader, importJWK,
 } from 'jose';
 import { base64UrlToUint8Array, bytesToString, stringToBytes } from '@owf/identity-common';
-import { ENCRYPTION_ALG, ENCRYPTION_ENCS } from './constants.js';
-import { checkHasKid } from './key.js';
+import { ENCRYPTION_ALG, ENCRYPTION_ENCS, ENCRYPTION_USAGE } from './constants.js';
+import { publishedJwk } from './key.js';
 
 /** @import { DecryptJweCallback, EncryptJweCallback, Jwk } from '@owf/jose' */
-/** @import { LoadedKey } from './key.js' */
+/** @import { KeyPair } from './key.js' */
 
 /** @typedef {{ jwe: string, encryptionJwk: Jwk }} EncryptJweResult */
-/**
- * @typedef {{ publicJwk: Jwk, decryptJwe: DecryptJweCallback }} Decrypter The request-encryption key: its JWK
- *   as published (with `kid`, `alg` and `use`) and the library's `decryptJwe` callback.
- */
+/** @typedef {{ decryptJwe: DecryptJweCallback }} Decrypter The library's `decryptJwe` callback over the request-encryption key. */
 
 /**
  * `encryptJwe` callback for the OpenID4VC libraries: a compact JWE with `jose`. `alg` ECDH-ES and
@@ -36,18 +33,17 @@ export const encryptJwe = async (encryptor, data) => {
 };
 
 /**
- * Save-time check of the loaded request-encryption key: it has a `kid` and can decrypt with `ENCRYPTION_ALG`.
+ * Save-time check of the loaded request-encryption key: it can decrypt with `ENCRYPTION_ALG`.
  * Requests skip it and only create the decrypter.
- * @param {LoadedKey} key
+ * @param {KeyPair} keyPair
  * @returns {Promise<void>}
  * @throws {Error} naming the Key Reference and the failed check
  */
-export async function checkDecryptionKey(key) {
-  checkHasKid(key);
+export async function checkDecryptionKey(keyPair) {
   try {
-    await importJWK(key.publicJwk, ENCRYPTION_ALG);
+    await importJWK(publishedJwk(keyPair, ENCRYPTION_USAGE), ENCRYPTION_ALG);
   } catch (e) {
-    throw new Error(`key "${key.keyRef}" cannot decrypt with ${ENCRYPTION_ALG}: ${e.message}`);
+    throw new Error(`private key "${keyPair.keyRef}" cannot decrypt with ${ENCRYPTION_ALG}: ${e.message}`);
   }
 }
 
@@ -55,22 +51,23 @@ export async function checkDecryptionKey(key) {
  * The decrypter of a checked request-encryption key (see `checkDecryptionKey`); reads nothing. Its `decryptJwe`
  * refuses (`decrypted: false`) any `alg` other than ECDH-ES, any `enc` other than A128GCM/A256GCM, and a `kid`
  * that is not the key's.
- * @param {LoadedKey} key The key, from `loadKey`.
+ * @param {KeyPair} keyPair The key, from `loadKeyPair`.
  * @returns {Decrypter}
  */
-export function createDecrypter({ privateKey, publicJwk: keyJwk }) {
-  const publicJwk = { ...keyJwk, alg: ENCRYPTION_ALG, use: 'enc' };
+export function createDecrypter(keyPair) {
+  const { privateKey } = keyPair;
+  const decryptionJwk = publishedJwk(keyPair, ENCRYPTION_USAGE);
   const decryptJwe = async (jwe) => {
     try {
       const header = decodeProtectedHeader(jwe);
-      if (header.alg !== ENCRYPTION_ALG || !ENCRYPTION_ENCS.includes(String(header.enc)) || header.kid !== publicJwk.kid) return { decrypted: false };
+      if (header.alg !== ENCRYPTION_ALG || !ENCRYPTION_ENCS.includes(String(header.enc)) || header.kid !== decryptionJwk.kid) return { decrypted: false };
       const { plaintext } = await compactDecrypt(jwe, privateKey, {
         keyManagementAlgorithms: [ENCRYPTION_ALG], contentEncryptionAlgorithms: ENCRYPTION_ENCS,
       });
-      return { decrypted: true, payload: bytesToString(plaintext, { stripByteOrderMark: true }), decryptionJwk: publicJwk };
+      return { decrypted: true, payload: bytesToString(plaintext, { stripByteOrderMark: true }), decryptionJwk };
     } catch {
       return { decrypted: false };
     }
   };
-  return { publicJwk, decryptJwe };
+  return { decryptJwe };
 }

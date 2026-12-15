@@ -9,12 +9,13 @@ import {
 } from './constants.js';
 import { hash } from './hash.js';
 import { readCertificate } from './verify-x5c-chain.js';
-import { checkDecryptionKey, createDecrypter, encryptJwe } from './jwe.js';
-import { loadKey } from './key.js';
-import { checkSigner, createSigner } from './signer.js';
+import { checkDecryptionKey, encryptJwe } from './jwe.js';
+import { loadKeyPair } from './key.js';
+import { accessTokenSignerConfig, checkSigner, createSigner } from './signer.js';
 
+/** @import { Jwk } from '@owf/jose' */
 /** @import { SignerConfig } from './signer.js' */
-/** @import { KeyConfig, KeyRepository } from './create-issuer.js' */
+/** @import { KeyRepository } from './create-issuer.js' */
 
 /**
  * @typedef {Object} CredentialConfiguration
@@ -43,15 +44,14 @@ import { checkSigner, createSigner } from './signer.js';
  * @typedef {Object} IssuerConfigInput The raw inputs of one OID4VC issuer; everything a wallet discovers is built from them.
  * @property {string} issuerUrl
  * @property {SignerConfig} [metadataSigner] When given, the issuer metadata is signed with it and served signed.
- * @property {string} accessTokenKeyRef Key Reference of the key that signs access tokens, with a supported signing algorithm and a `kid`. Its public JWK is published in `jwks`.
+ * @property {string} accessTokenKeyRef Key Reference of the key that signs access tokens, with a supported signing algorithm. Its public key is published in `jwks`.
  * @property {number} [batchSize]
  * @property {number} [accessTokenTtlSeconds] Default 300.
  * @property {number} [nonceTtlSeconds] Default 300.
  * @property {number} [walletAttestationMaxLifetimeSeconds] The longest Wallet Attestation lifetime accepted; default 86400.
  * @property {number} [keyAttestationMaxAgeSeconds] The oldest Key Attestation accepted; default 300.
- * @property {{key: KeyConfig, required: boolean}} [credentialRequestEncryption] Whether credential requests may
+ * @property {{keyRef: string, required: boolean}} [credentialRequestEncryption] Whether credential requests may
  *   (`required: false`) or must be encrypted; unset: they cannot be. The metadata publishes the key under its `kid`.
- *   No config holds private key material.
  * @property {{required: boolean}} [credentialResponseEncryption] Whether credential responses may or must be encrypted; unset: they
  *   cannot be. Needs `credentialRequestEncryption`, and `required` needs it required (OpenID4VCI 1.0 §8.2).
  * @property {boolean} [walletAttestationRequired] Reject token requests without a Wallet Attestation; needs `walletAttestationProviders`. Default false.
@@ -68,7 +68,7 @@ import { checkSigner, createSigner } from './signer.js';
  * @property {object} authorizationServerMetadata
  * @property {object} issuerMetadata
  * @property {string} [signedIssuerMetadata] Only with a `metadataSigner`.
- * @property {SignerConfig} accessTokenSigner The `jwk` signer of `accessTokenKeyRef`; its public JWK, as published in the JWKS, is the only stored copy.
+ * @property {{keys: Array<Jwk>}} jwks The published JWKS: the public key of `accessTokenKeyRef` as a JWK, with its `kid`, `alg` and `use`.
  */
 
 const checkIssuerUrl = (value) => {
@@ -195,19 +195,17 @@ export async function createIssuerConfig(input, { keyRepository, now = new Date(
     checkIssuerConfigInput(input);
     let metadataSigner;
     if (input.metadataSigner !== undefined) {
-      const key = await loadKey(keyRepository, input.metadataSigner?.key);
+      const key = await loadKeyPair(keyRepository, input.metadataSigner?.keyRef);
       await checkSigner(key, input.metadataSigner, { trustAnchors: input.trustAnchors.issuer, now });
       metadataSigner = createSigner(key, input.metadataSigner);
     }
-    const accessTokenConfig = { kind: 'jwk', key: { keyRef: input.accessTokenKeyRef } };
-    const accessTokenKey = await loadKey(keyRepository, accessTokenConfig.key);
+    const accessTokenConfig = accessTokenSignerConfig(input.accessTokenKeyRef);
+    const accessTokenKey = await loadKeyPair(keyRepository, input.accessTokenKeyRef);
     await checkSigner(accessTokenKey, accessTokenConfig);
-    const { publicJwk: accessTokenJwk } = createSigner(accessTokenKey, accessTokenConfig);
-    let requestDecrypter;
+    let requestEncryptionKey;
     if (input.credentialRequestEncryption) {
-      const key = await loadKey(keyRepository, input.credentialRequestEncryption.key);
-      await checkDecryptionKey(key);
-      requestDecrypter = createDecrypter(key);
+      requestEncryptionKey = await loadKeyPair(keyRepository, input.credentialRequestEncryption.keyRef);
+      await checkDecryptionKey(requestEncryptionKey);
     }
 
     const callbacks = {
@@ -218,7 +216,7 @@ export async function createIssuerConfig(input, { keyRepository, now = new Date(
     };
     const openid4vciIssuer = new Openid4vciIssuer({ callbacks });
     const issuerMetadata = buildCredentialIssuerMetadata(input, openid4vciIssuer, {
-      requestEncryptionJwk: requestDecrypter?.publicJwk,
+      requestEncryptionKey,
     });
     return {
       ...input,
@@ -231,7 +229,7 @@ export async function createIssuerConfig(input, { keyRepository, now = new Date(
           signer: metadataSigner.description,
         }),
       }),
-      accessTokenSigner: { ...accessTokenConfig, key: { ...accessTokenConfig.key, publicJwk: accessTokenJwk } },
+      jwks: { keys: [createSigner(accessTokenKey, accessTokenConfig).description.publicJwk] },
     };
   } catch (e) {
     throw new Error(`Invalid issuer config: ${e.message}`, { cause: e });

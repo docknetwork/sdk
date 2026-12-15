@@ -8,7 +8,7 @@ import { handleNonceRequest } from './handle-nonce-request.js';
 import { handleTokenRequest } from './handle-token-request.js';
 import { hash } from './hash.js';
 import { encryptJwe } from './jwe.js';
-import { loadKey } from './key.js';
+import { loadKeyPair } from './key.js';
 import { checkSigner } from './signer.js';
 import { parseTrustAnchors } from './verify-x5c-chain.js';
 
@@ -18,12 +18,8 @@ import { parseTrustAnchors } from './verify-x5c-chain.js';
 /** @import { SignerConfig } from './signer.js' */
 
 /**
- * @typedef {{keyRef: string, publicJwk: (Jwk|undefined)}} KeyConfig A Key Reference and, optionally, the public JWK the key must match;
- *   the private key stays in the Key Repository.
- */
-/**
  * @typedef {{get: function(string): Promise<Jwk|undefined>}} KeyRepository
- *   By Key Reference: the private JWK, or `undefined` when there is no such key. JWK only.
+ *   By Key Reference: the private key as a JWK (the only format read today), or `undefined` when there is no such key.
  */
 /**
  * @typedef {{register: function({jti: string, expiresAt: Date, kind: string}): Promise<boolean>}} JtiRepository
@@ -70,7 +66,6 @@ export function createIssuer(config, { repositories }) {
     authorizationServerMetadata,
     openid4vciIssuer.getKnownCredentialConfigurationsSupported(issuerMetadata),
   );
-  const jwks = { keys: [config.accessTokenSigner.key.publicJwk] };
 
   const context = {
     config,
@@ -81,14 +76,14 @@ export function createIssuer(config, { repositories }) {
     },
     authorizationServerMetadata,
     libraryIssuerMetadata,
-    jwks,
+    jwks: config.jwks,
   };
 
   return {
     authorizationServerMetadata,
     issuerMetadata,
     signedIssuerMetadata: config.signedIssuerMetadata,
-    jwks,
+    jwks: config.jwks,
 
     /**
      * A Credential Offer for one credential configuration, with a Pre-Authorized Code grant. Checks the
@@ -113,8 +108,8 @@ export function createIssuer(config, { repositories }) {
     }) => {
       validateClaimPaths(claims, selectivelyDisclosable);
       if (credentialSigner?.kind !== 'x5c') throw new Error('credentialSigner must be an x5c signer');
-      const key = await loadKey(repositories.keys, credentialSigner.key);
-      await checkSigner(key, credentialSigner, { trustAnchors: config.trustAnchors.issuer, now });
+      const keyPair = await loadKeyPair(repositories.keys, credentialSigner.keyRef);
+      await checkSigner(keyPair, credentialSigner, { trustAnchors: config.trustAnchors.issuer, now });
       return openid4vciIssuer.createCredentialOffer({
         issuerMetadata: libraryIssuerMetadata,
         credentialConfigurationIds: [credentialConfigurationId],

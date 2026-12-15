@@ -11,7 +11,7 @@ import {
 import { preventDpopReplay } from './dpop.js';
 import { hash } from './hash.js';
 import { createDecrypter, encryptJwe } from './jwe.js';
-import { loadKey } from './key.js';
+import { loadKeyPair } from './key.js';
 import { mintSdJwtVc } from './mint-sd-jwt-vc.js';
 import { checkKeyAttestation, withAttestedKeys } from './key-attestation.js';
 import { oauthError } from './oauth-error.js';
@@ -159,7 +159,7 @@ export async function handleCredentialRequest({
   if (!session) throw oauthError(Oauth2ErrorCodes.InvalidToken, 'Unknown session', { status: 401, scheme: SupportedAuthenticationScheme.DPoP });
 
   if (typeof body === 'string' && config.credentialRequestEncryption) {
-    callbacks.decryptJwe = createDecrypter(await loadKey(repositories.keys, config.credentialRequestEncryption.key)).decryptJwe;
+    callbacks.decryptJwe = createDecrypter(await loadKeyPair(repositories.keys, config.credentialRequestEncryption.keyRef)).decryptJwe;
   }
   const parsed = await parseRequest(openid4vciIssuer, body, libraryIssuerMetadata);
   checkRequestShape(parsed, config);
@@ -174,7 +174,7 @@ export async function handleCredentialRequest({
   });
   if (proof.keyAttestation) await checkKeyAttestation(proof, cNonce, now, config.keyAttestationMaxAgeSeconds, config.batchSize);
   const attestedKeys = proof.keyAttestation?.payload.attested_keys ?? [proof.signer.publicJwk];
-  const signer = createSigner(await loadKey(repositories.keys, session.credentialSigner.key), session.credentialSigner);
+  const signer = createSigner(await loadKeyPair(repositories.keys, session.credentialSigner.keyRef), session.credentialSigner);
   await spend(repositories, cNonce, subject);
 
   const { vct, validitySeconds } = config.credentialConfigurations[parsed.credentialConfigurationId];

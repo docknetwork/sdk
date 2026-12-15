@@ -5,10 +5,10 @@ import {
   SUPPORTED_SIGNING_ALGS, WALLET_ATTESTATION_HEADER, WALLET_ATTESTATION_POP_HEADER,
 } from './constants.js';
 import { hash } from './hash.js';
-import { loadKey } from './key.js';
+import { loadKeyPair } from './key.js';
 import { preventDpopReplay } from './dpop.js';
 import { oauthError } from './oauth-error.js';
-import { createSigner } from './signer.js';
+import { accessTokenSignerConfig, createSigner } from './signer.js';
 import { createVerifyJws } from './verify-jws.js';
 import { checkWalletAttestation, preventWalletAttestationReplay } from './wallet-attestation.js';
 
@@ -106,7 +106,7 @@ export async function handleTokenRequest({
   const { dpop, clientId } = await verifyWallet(server, {
     parsed, grant, offer, request, authorizationServerMetadata, repositories, config, now, walletAttestationConfigured,
   });
-  const signer = createSigner(await loadKey(repositories.keys, config.accessTokenSigner.key), config.accessTokenSigner);
+  const signer = createSigner(await loadKeyPair(repositories.keys, config.accessTokenKeyRef), accessTokenSignerConfig(config.accessTokenKeyRef));
   callbacks.signJws = signer.signJws;
   const offerId = await redeemOffer(grant.preAuthorizedCode, repositories);
 

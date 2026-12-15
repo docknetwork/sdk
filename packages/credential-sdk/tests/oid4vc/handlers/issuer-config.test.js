@@ -1,10 +1,10 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { decodeJwt } from 'jose';
+import { calculateJwkThumbprint, decodeJwt, decodeProtectedHeader } from 'jose';
 import { createIssuer, createIssuerConfig } from '../../../src/oid4vc/index.js';
 import { buildIssuer, createMemoryRepositories } from '../support/memory-repositories.js';
 import { generatedChain } from '../support/generated-chain.js';
 import {
-  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, EUDI_PID_SIGNER_KEY_REF, configNow, issuerConfig, jwkSigner, newKeyPair, newKeySlot, pemKeySlot, read, testKeys, eudiPidSigner,
+  INVALID_KIDS, PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, EUDI_PID_SIGNER_KEY_REF, configNow, issuerConfig, jwkSigner, newKeyPair, newKeyRef, pemKeyRef, read, testKeys, eudiPidSigner,
 } from '../support/helpers.js';
 
 const check = (config, keyRepository = createMemoryRepositories().keys) => createIssuerConfig(config, { keyRepository, now: configNow });
@@ -13,6 +13,14 @@ const rejects = (config, keyRepository) => expect(check(config, keyRepository)).
 const repositoryWith = (keyRef, value) => ({ get: async (ref) => (ref === keyRef ? value : testKeys.get(ref)) });
 const otherCurveKey = generateKeyPairSync('ec', { namedCurve: 'P-384' }).privateKey;
 const FORMAT = 'dc+sd-jwt';
+const thumbprintOf = (keyRef) => {
+  const {
+    kty, crv, x, y,
+  } = testKeys.get(keyRef);
+  return calculateJwkThumbprint({
+    kty, crv, x, y,
+  });
+};
 
 describe('createIssuerConfig', () => {
   describe('IssuerConfig', () => {
@@ -29,11 +37,11 @@ describe('createIssuerConfig', () => {
       expect(config.authorizationServerMetadata).toMatchObject({ issuer: input.issuerUrl, token_endpoint: `${input.issuerUrl}/token` });
       expect(config.issuerMetadata).toMatchObject({ credential_issuer: input.issuerUrl, credential_endpoint: `${input.issuerUrl}/credential` });
       expect(decodeJwt(config.signedIssuerMetadata)).toMatchObject({ sub: input.issuerUrl, credential_issuer: input.issuerUrl });
-      expect(config.accessTokenSigner).toEqual({
-        kind: 'jwk',
-        key: { keyRef: input.accessTokenKeyRef, publicJwk: expect.objectContaining({ kid: testKeys.get(input.accessTokenKeyRef).kid, use: 'sig' }) },
+      expect(config).not.toHaveProperty('accessTokenSigner');
+      expect(config.jwks).toEqual({
+        keys: [expect.objectContaining({ kid: testKeys.get(input.accessTokenKeyRef).kid, use: 'sig', alg: 'ES256' })],
       });
-      expect(config.accessTokenSigner.key.publicJwk.d).toBeUndefined();
+      expect(config.jwks.keys[0].d).toBeUndefined();
     });
 
     it('has no signed metadata when signing is off', async () => {
@@ -74,56 +82,45 @@ describe('createIssuerConfig', () => {
 
     it.each(slots)('rejects %s key that is not in the repository', (slot) => {
       const config = distinctConfig();
-      const { keyRef } = config[slot].key;
-      return rejects(config, repositoryWith(keyRef, undefined));
-    });
-
-    it.each(slots)('rejects %s key that does not match publicJwk', (slot) => {
-      const config = distinctConfig();
-      const { keyRef } = config[slot].key;
-      return rejects(config, repositoryWith(keyRef, newKeyPair().privateJwk));
+      return rejects(config, repositoryWith(config[slot].keyRef, undefined));
     });
 
     it.each(slots)('rejects %s key that is not a JWK', (slot) => {
       const config = distinctConfig();
-      const { keyRef } = config[slot].key;
-      return rejects(config, repositoryWith(keyRef, '-----BEGIN PRIVATE KEY-----'));
-    });
-
-    it.each(slots)('rejects private material in %s publicJwk', (slot) => {
-      const config = distinctConfig();
-      const { keyRef } = config[slot].key;
-      return rejects(withSigner(config, slot, { ...config[slot], key: { keyRef, publicJwk: testKeys.get(keyRef) } }));
+      return rejects(config, repositoryWith(config[slot].keyRef, '-----BEGIN PRIVATE KEY-----'));
     });
 
     it.each(slots)('rejects a %s key that is not EC P-256', (slot) => {
       const config = distinctConfig();
-      const publicJwk = { ...otherCurveKey.export({ format: 'jwk' }), kid: 'k', d: undefined };
-      return rejects(withSigner(config, slot, { ...config[slot], key: { keyRef: 'p384', publicJwk } }));
+      return rejects(withSigner(config, slot, { ...config[slot], keyRef: 'p384' }), repositoryWith('p384', { ...otherCurveKey.export({ format: 'jwk' }), kid: 'k' }));
     });
 
-    it('rejects a x5c signer whose publicJwk does not match its leaf certificate', async () => {
-      const mismatched = eudiPidSigner({ key: newKeySlot() });
+    it('rejects a x5c signer whose key does not match its leaf certificate', async () => {
+      const mismatched = eudiPidSigner({ keyRef: newKeyRef() });
       await rejects(withSigner(issuerConfig(), 'metadataSigner', mismatched));
     });
 
-    it('rejects a jwk metadata signer without a kid', () => {
-      const { key } = jwkSigner();
-      const { kid: _kid, ...noKid } = key.publicJwk;
-      return rejects(withSigner(issuerConfig(), 'metadataSigner', { kind: 'jwk', key: { ...key, publicJwk: noKid } }));
+    it('rejects a signer without a Key Reference, including the old nested key object', async () => {
+      const { keyRef, ...noKeyRef } = eudiPidSigner();
+      await rejects(withSigner(issuerConfig(), 'metadataSigner', noKeyRef));
+      await rejects(withSigner(issuerConfig(), 'metadataSigner', { ...noKeyRef, key: { keyRef } }));
     });
 
-    it('does not need a kid for an x5c signer', async () => {
-      const { kid: _kid, ...noKid } = eudiPidSigner().key.publicJwk;
-      await expect(check(withSigner(issuerConfig(), 'metadataSigner', eudiPidSigner({ key: { keyRef: EUDI_PID_SIGNER_KEY_REF, publicJwk: noKid } })))).resolves.toBeDefined();
+    it('publishes a jwk metadata signer under its stored kid in the header', async () => {
+      const config = await check(issuerConfig({ metadataSigner: jwkSigner({ kid: 'metadata-key' }) }));
+      expect(decodeProtectedHeader(config.signedIssuerMetadata).jwk).toMatchObject({ kid: 'metadata-key' });
     });
 
-    it('rejects a signer without a key', () => rejects(withSigner(issuerConfig(), 'metadataSigner', { ...eudiPidSigner(), key: undefined })));
-
-    it('accepts a signer key without publicJwk, still checking it against the leaf certificate', async () => {
-      await expect(check(withSigner(issuerConfig(), 'metadataSigner', eudiPidSigner({ key: { keyRef: EUDI_PID_SIGNER_KEY_REF } })))).resolves.toBeDefined();
-      await rejects(withSigner(issuerConfig(), 'metadataSigner', eudiPidSigner({ key: { keyRef: newKeySlot().keyRef } })));
+    it('publishes a jwk metadata signer without a stored kid under its thumbprint', async () => {
+      const signer = jwkSigner({ kid: undefined });
+      const config = await check(issuerConfig({ metadataSigner: signer }));
+      expect(decodeProtectedHeader(config.signedIssuerMetadata).jwk.kid).toBe(await thumbprintOf(signer.keyRef));
     });
+
+    it.each(INVALID_KIDS)('rejects a metadata signer key whose stored kid is %j', (kid) => rejects(issuerConfig({ metadataSigner: jwkSigner({ kid }) })));
+    it.each(INVALID_KIDS)('rejects an x5c metadata signer key whose stored kid is %j', (kid) => rejects(
+      issuerConfig(), repositoryWith(EUDI_PID_SIGNER_KEY_REF, { ...testKeys.get(EUDI_PID_SIGNER_KEY_REF), kid }),
+    ));
   });
 
   it('does not require a metadata signer, but checks one that is given', async () => {
@@ -147,7 +144,7 @@ describe('createIssuerConfig', () => {
   describe('signer leaf key usage', () => {
     const withLeaf = async (keyUsage) => {
       const { caPem, leafPem, leafKeyPem } = await generatedChain(keyUsage);
-      const leafSigner = eudiPidSigner({ certificateChainPem: [leafPem], key: pemKeySlot(leafKeyPem) });
+      const leafSigner = eudiPidSigner({ certificateChainPem: [leafPem], keyRef: pemKeyRef(leafKeyPem) });
       return issuerConfig({
         metadataSigner: leafSigner,
         trustAnchors: { ...issuerConfig().trustAnchors, issuer: [caPem] },
@@ -172,35 +169,31 @@ describe('createIssuerConfig', () => {
   })));
 
   describe('request-encryption key', () => {
-    const slot = () => issuerConfig().credentialRequestEncryption.key;
-    const withSlot = (key) => issuerConfig({ credentialRequestEncryption: key && { key, required: true } });
+    const publishedKeys = async (keyRepository) => (await check(issuerConfig(), keyRepository)).issuerMetadata.credential_request_encryption.jwks.keys;
+    const withKid = (kid) => repositoryWith(REQUEST_ENCRYPTION_KEY_REF, { ...testKeys.get(REQUEST_ENCRYPTION_KEY_REF), kid });
 
     it('rejects a key that is not in the repository', () => rejects(issuerConfig(), repositoryWith(REQUEST_ENCRYPTION_KEY_REF, undefined)));
-    it('rejects a key that does not match publicJwk', () => rejects(issuerConfig(), repositoryWith(REQUEST_ENCRYPTION_KEY_REF, newKeyPair().privateJwk)));
     it('rejects a key that is not a JWK', async () => {
       await rejects(issuerConfig(), repositoryWith(REQUEST_ENCRYPTION_KEY_REF, '-----BEGIN PRIVATE KEY-----'));
       await rejects(issuerConfig(), repositoryWith(REQUEST_ENCRYPTION_KEY_REF, otherCurveKey));
     });
-    it('rejects a key that is not EC P-256', () => rejects(issuerConfig(), repositoryWith(REQUEST_ENCRYPTION_KEY_REF, otherCurveKey.export({ format: 'jwk' }))));
-    it('rejects private material in publicJwk', () => rejects(withSlot({ ...slot(), publicJwk: testKeys.get(REQUEST_ENCRYPTION_KEY_REF) })));
-    it('rejects a publicJwk without a kid', () => {
-      const { kid: _kid, ...noKid } = slot().publicJwk;
-      return rejects(withSlot({ ...slot(), publicJwk: noKid }));
-    });
-    it('rejects a publicJwk that is not P-256', () => rejects(
-      withSlot({ ...slot(), publicJwk: { ...otherCurveKey.export({ format: 'jwk' }), kid: 'k', d: undefined } }),
-    ));
-    it('publishes a key without publicJwk under the private key\'s kid', async () => {
-      const config = await check(withSlot({ keyRef: REQUEST_ENCRYPTION_KEY_REF }));
+    it('rejects the old nested key object', () => rejects(issuerConfig({ credentialRequestEncryption: { key: { keyRef: REQUEST_ENCRYPTION_KEY_REF }, required: true } })));
+    it('publishes the stored kid as is', async () => {
       const { kid, x } = testKeys.get(REQUEST_ENCRYPTION_KEY_REF);
-      expect(config.issuerMetadata.credential_request_encryption.jwks.keys).toEqual([expect.objectContaining({ kid, x, use: 'enc' })]);
+      expect(await publishedKeys()).toEqual([expect.objectContaining({
+        kid, x, alg: 'ECDH-ES', use: 'enc',
+      })]);
     });
+    it('publishes a key without a stored kid under its thumbprint', async () => {
+      const keys = await publishedKeys(withKid(undefined));
+      expect(keys).toEqual([expect.objectContaining({ kid: await thumbprintOf(REQUEST_ENCRYPTION_KEY_REF), use: 'enc' })]);
+    });
+    it.each(INVALID_KIDS)('rejects a key whose stored kid is %j', (kid) => rejects(issuerConfig(), withKid(kid)));
   });
 
   describe('encryption setups', () => {
-    const key = () => issuerConfig().credentialRequestEncryption.key;
     const setupConfig = (req, res) => issuerConfig({
-      credentialRequestEncryption: req === undefined ? undefined : { key: key(), required: req },
+      credentialRequestEncryption: req === undefined ? undefined : { keyRef: REQUEST_ENCRYPTION_KEY_REF, required: req },
       credentialResponseEncryption: res === undefined ? undefined : { required: res },
     });
     it.each([
@@ -238,14 +231,25 @@ describe('createIssuerConfig', () => {
       }]);
     });
 
+    it('serves the stored jwks as given, without reading a key', async () => {
+      const storedJwks = { keys: [{ kty: 'EC', crv: 'P-256', x: 'x', y: 'y', kid: 'stored', alg: 'ES256', use: 'sig' }] };
+      const repositories = createMemoryRepositories();
+      const config = { ...(await check(issuerConfig())), jwks: storedJwks };
+      expect(createIssuer(config, { repositories }).jwks).toEqual(storedJwks);
+      expect(repositories.state.keyFetches).toEqual([]);
+    });
+
     it('rejects a missing key', () => reject('no-such-key'));
 
     it('rejects a missing Key Reference', () => expect(check(issuerConfig({ accessTokenKeyRef: undefined }))).rejects.toThrow());
 
-    it('rejects a key without a kid', () => {
-      const { kid: _kid, ...noKid } = newKeyPair().privateJwk;
-      return reject('no-kid', repositoryWith('no-kid', noKid));
+    it('publishes a key without a stored kid under its thumbprint', async () => {
+      const keyRef = newKeyRef({ kid: undefined });
+      const issuer = await buildIssuer(issuerConfig({ accessTokenKeyRef: keyRef }), { repositories: createMemoryRepositories() });
+      expect(issuer.jwks.keys).toEqual([expect.objectContaining({ kid: await thumbprintOf(keyRef) })]);
     });
+
+    it.each(INVALID_KIDS)('rejects a key whose stored kid is %j', (kid) => reject('bad-kid', repositoryWith('bad-kid', { ...newKeyPair().privateJwk, kid })));
 
     it('rejects a key that is not EC P-256', () => reject('p384', repositoryWith('p384', { ...otherCurveKey.export({ format: 'jwk' }), kid: 'k' })));
 

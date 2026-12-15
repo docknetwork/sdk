@@ -43,7 +43,7 @@ export async function verifyX5cChain(x5c, { trustAnchors, now = new Date() }) {
   const certs = chain.map(toPkijs);
   const engine = new pkijs.CertificateChainValidationEngine({
     trustedCerts: trustAnchors.map((a) => a.certificate),
-    certs: [...certs].reverse(),
+    certs: certs.toReversed(),
     checkDate: now,
   });
   const { result, resultMessage, certificatePath } = await engine.verify();

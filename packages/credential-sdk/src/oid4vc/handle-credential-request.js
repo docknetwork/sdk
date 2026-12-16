@@ -8,7 +8,7 @@ import { Openid4vciIssuer } from '@openid4vc/openid4vci';
 import { MAX_PROOF_AGE_SECONDS, SKEW_SECONDS } from './constants.js';
 import { preventDpopReplay } from './dpop.js';
 import { hash } from './hash.js';
-import { createDecrypter, encryptJwe } from './jwe.js';
+import { checkEncryptionJwk, createDecrypter, encryptJwe } from './jwe.js';
 import { loadKeyPair } from './key.js';
 import { mintSdJwtVc } from './mint-sd-jwt-vc.js';
 import { checkKeyAttestation, withAttestedKeys } from './key-attestation.js';
@@ -160,6 +160,7 @@ export async function handleCredentialRequest({
     callbacks.decryptJwe = createDecrypter(await loadKeyPair(repositories.keys, config.credentialRequestEncryption.keyRef)).decryptJwe;
   }
   const parsed = await parseRequest(openid4vciIssuer, body, libraryIssuerMetadata);
+  if (parsed.credentialResponseEncryption) await checkEncryptionJwk(parsed.credentialResponseEncryption.jwk);
   checkRequestShape(parsed, config);
   if (parsed.credentialConfigurationId !== session.credentialConfigurationId) {
     throw oauthError(Oauth2ErrorCodes.InsufficientScope, 'The access token does not cover this credential configuration', { status: 403 });

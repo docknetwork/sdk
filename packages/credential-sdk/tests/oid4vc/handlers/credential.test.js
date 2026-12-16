@@ -1,4 +1,4 @@
-import { createHash, createPrivateKey } from 'node:crypto';
+import { createHash, createPrivateKey, generateKeyPairSync } from 'node:crypto';
 import { Oauth2ErrorCodes } from '@openid4vc/oauth2';
 import {
   calculateJwkThumbprint, compactVerify, decodeProtectedHeader, exportJWK, importX509,
@@ -396,6 +396,24 @@ describe('issuer.handleCredentialRequest', () => {
   it('rejects an unknown credential_configuration_id', () => rejection({ body: { credential_configuration_id: 'urn:nope' } }, Oauth2ErrorCodes.UnknownCredentialConfiguration));
   it('rejects response-encryption parameters in a body that is not encrypted', () => rejection({ jwe: false }, Oauth2ErrorCodes.InvalidEncryptionParameters));
   it('rejects a missing credential_response_encryption', () => rejection({ noResponseEncryption: true }, Oauth2ErrorCodes.InvalidEncryptionParameters));
+  describe('response-encryption JWK the issuer cannot encrypt to', () => {
+    const ecPrivate = { ...generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }), alg: 'ECDH-ES' };
+    const { x: _x, d: _d, ...ecWithoutX } = ecPrivate;
+    const publicJwk = (...args) => ({ ...generateKeyPairSync(...args).publicKey.export({ format: 'jwk' }), alg: 'ECDH-ES' });
+    it.each([
+      ['a private key', ecPrivate],
+      ['an EC key without x', ecWithoutX],
+      ['a secp256k1 key', publicJwk('ec', { namedCurve: 'secp256k1' })],
+      ['an RSA key', publicJwk('rsa', { modulusLength: 2048 })],
+      ['an Ed25519 key', publicJwk('ed25519')],
+      ['an Ed448 key', publicJwk('ed448')],
+      ['a symmetric key', { kty: 'oct', k: Buffer.alloc(32).toString('base64url'), alg: 'ECDH-ES' }],
+    ])('rejects %s as invalid_encryption_parameters, spending nothing', (_name, jwk) => rejection(
+      { body: { credential_response_encryption: { jwk, enc: 'A128GCM' } } },
+      Oauth2ErrorCodes.InvalidEncryptionParameters,
+      400,
+    ));
+  });
   it('rejects a JWE with the wrong kid', () => rejection({ jweHeader: { kid: 'other' } }, Oauth2ErrorCodes.InvalidEncryptionParameters));
   it('rejects a JWE with another alg', () => rejection({ jweHeader: { alg: 'ECDH-ES+A128KW' } }, Oauth2ErrorCodes.InvalidEncryptionParameters));
 

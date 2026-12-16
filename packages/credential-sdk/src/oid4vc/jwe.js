@@ -1,9 +1,11 @@
 import {
   CompactEncrypt, compactDecrypt, decodeProtectedHeader, importJWK,
 } from 'jose';
+import { Oauth2ErrorCodes } from '@openid4vc/oauth2';
 import { base64UrlToUint8Array, bytesToString, stringToBytes } from '@owf/identity-common';
 import { ENCRYPTION_ALG, ENCRYPTION_ENCS, ENCRYPTION_USAGE } from './constants.js';
 import { publishedJwk } from './key.js';
+import { oauthError } from './oauth-error.js';
 
 /** @import { DecryptJweCallback, EncryptJweCallback, Jwk } from '@owf/jose' */
 /** @import { KeyPair } from './key.js' */
@@ -31,6 +33,17 @@ export const encryptJwe = async (encryptor, data) => {
     .encrypt(await importJWK(publicJwk, ENCRYPTION_ALG));
   return { jwe, encryptionJwk: publicJwk };
 };
+
+/**
+ * Refuses a wallet's response-encryption JWK that `encryptJwe` could not use: not a public key for `ENCRYPTION_ALG`.
+ * @param {Jwk} jwk
+ */
+export async function checkEncryptionJwk(jwk) {
+  const key = await importJWK(jwk, ENCRYPTION_ALG).catch(() => undefined);
+  if (key?.type !== 'public') {
+    throw oauthError(Oauth2ErrorCodes.InvalidEncryptionParameters, `credential_response_encryption.jwk must be a public ${ENCRYPTION_ALG} key`);
+  }
+}
 
 /**
  * Save-time check of the loaded request-encryption key: it can decrypt with `ENCRYPTION_ALG`.

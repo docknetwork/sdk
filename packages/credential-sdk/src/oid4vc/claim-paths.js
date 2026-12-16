@@ -5,6 +5,8 @@
  */
 
 const RESERVED_CLAIMS = ['iss', 'vct', 'iat', 'nbf', 'exp', 'cnf', 'status', 'sub', '_sd', '_sd_alg', 'vct#integrity'];
+/** Steps `disclosureFrame` would follow into a prototype or constructor instead of the frame. */
+const UNSAFE_STEPS = ['__proto__', 'constructor', 'prototype'];
 
 const SD = '_sd';
 export const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -34,6 +36,7 @@ export function validateClaimPaths(claims, claimPaths) {
     const shown = JSON.stringify(path);
     if (!Array.isArray(path) || path.length === 0) throw new Error(`Claim path must be a non-empty array: ${shown}`);
     if (!path.every(isStep)) throw new Error(`Claim path steps must be strings or non-negative integers: ${shown}`);
+    if (path.some((step) => UNSAFE_STEPS.includes(step))) throw new Error(`Claim path steps may not be ${UNSAFE_STEPS.join(', ')}: ${shown}`);
     path.reduce((container, step) => resolveStep(container, step, shown), claims);
   });
 }

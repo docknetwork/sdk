@@ -62,6 +62,9 @@ describe('issuer.createCredentialOffer', () => {
     ['an array index out of range', { selectivelyDisclosable: [['nationalities', 1]] }],
     ['a string step on an array', { selectivelyDisclosable: [['nationalities', 'x']] }],
     ['a step inside a string', { selectivelyDisclosable: [['given_name', 'x']] }],
+    ['a path through __proto__', { claims: JSON.parse('{"__proto__":{"x":1}}'), selectivelyDisclosable: [['__proto__', 'x']] }],
+    ['a path through constructor', { claims: { constructor: { x: 1 } }, selectivelyDisclosable: [['constructor', 'x']] }],
+    ['a path through prototype', { claims: { a: { prototype: { x: 1 } } }, selectivelyDisclosable: [['a', 'prototype', 'x']] }],
   ])('refuses %s', async (_what, change) => {
     const issuer = await buildIssuer(config, { repositories: createMemoryRepositories() });
     await expect(async () => issuer.createCredentialOffer({ ...offer, ...change })).rejects.toThrow();

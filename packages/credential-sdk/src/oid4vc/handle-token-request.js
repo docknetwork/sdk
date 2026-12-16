@@ -46,6 +46,7 @@ async function verifyWallet(server, {
       clientAttestation: {
         required: Boolean(config.walletAttestationRequired),
         allowedSkewInSeconds: SKEW_SECONDS,
+        expectedClientId: parsed.accessTokenRequest.client_id,
         ...parsed.clientAttestation,
       },
     }),

@@ -49,6 +49,11 @@ describe('issuer.handleTokenRequest', () => {
     await rejection({ config: { ...config, walletSigningAlgs: ['ES384'] } }, Oauth2ErrorCodes.InvalidDpopProof);
   });
 
+  it('rejects a client_id that is not the Wallet Attestation sub', async () => {
+    const err = await rejection({ body: { client_id: 'someone-else' } }, Oauth2ErrorCodes.InvalidClient);
+    expect(err.status).toBe(401);
+  });
+
   it('signs the access token with the key the Key Repository holds, fetched once', async () => {
     const { call, repositories } = await build();
     await call();

@@ -26,14 +26,20 @@ import { parseTrustAnchors } from './verify-x5c-chain.js';
  *   `kind` is `'dpop'` or `'client-attestation-pop'`. `false` (already seen) rejects.
  */
 /**
- * @typedef {{get: function(string): Promise<{expiresAt: (Date|undefined), txCode: (string|undefined)}|undefined>, redeem: function(string): Promise<string|undefined>}} OfferRepository
- *   By Pre-Authorized Code. `get`: `undefined` rejects with `invalid_grant`; `expiresAt` is unset for an offer that never
- *   expires; `txCode` is set only for offers with a Transaction Code. `redeem`: the offer id to exactly one caller, `undefined` to the rest (`invalid_grant`).
+ * @typedef {{credentialConfigurationId: string, claims: Object<string, *>, selectivelyDisclosable: Array<ClaimPath>, credentialSigner: SignerConfig}} CredentialData
+ *   What an issuance session issues: the offered credential configuration, its claims and its `x5c` credential signer config.
  */
 /**
- * @typedef {{create: function(string): Promise<void>, get: function(string): Promise<{credentialConfigurationId: string, claims: Object<string, *>, selectivelyDisclosable: Array<ClaimPath>, credentialSigner: SignerConfig}|undefined>, spend: function(string): Promise<boolean>}} SessionRepository
- *   `get`: the offered credential configuration, credential data and `x5c` credential signer config of the session the token endpoint opened;
- *   `undefined` rejects with `invalid_token` (401). A Credential Request naming another configuration rejects with `insufficient_scope` (403).
+ * @typedef {{get: function(string): Promise<{expiresAt: (Date|undefined), txCode: (string|undefined)}|undefined>, redeem: function(string): Promise<{id: string, credentialData: CredentialData}|undefined>}} OfferRepository
+ *   By Pre-Authorized Code. `get`: `undefined` rejects with `invalid_grant`; `expiresAt` is unset for an offer that never
+ *   expires; `txCode` is set only for offers with a Transaction Code. `redeem`: the offer id and the Credential Data the offer was
+ *   created with to exactly one caller, `undefined` to the rest (`invalid_grant`).
+ */
+/**
+ * @typedef {{create: function(string, CredentialData): Promise<void>, get: function(string): Promise<CredentialData|undefined>, spend: function(string): Promise<boolean>}} SessionRepository
+ *   `create`: the token endpoint opens a session under the redeemed offer's id with the Credential Data `redeem` returned.
+ *   `get`: that Credential Data; `undefined` rejects with `invalid_token` (401). A Credential Request naming another configuration
+ *   rejects with `insufficient_scope` (403).
  *   `spend`: `true` to exactly one caller (else `invalid_token`).
  */
 /**
@@ -91,7 +97,7 @@ export function createIssuer(config, { repositories }) {
      * configuration, `claims`, the Claim paths and the credential signer (key in the Key Repository and matching its leaf,
      * chain validating against `trustAnchors.issuer`, algorithm in the configuration's `credential_signing_alg_values_supported` when set) before anything is stored, and rejects with a plain `Error` naming the failed check.
      * @param {object} options
-     * @param {string} options.credentialConfigurationId The session repository must hand it back from `get`.
+     * @param {string} options.credentialConfigurationId
      * @param {string} options.preAuthorizedCode
      * @param {object} [options.txCode] Transaction Code description to put in the grant.
      * @param {string} [options.txCode.input_mode] `'numeric'` or `'text'`.
@@ -100,7 +106,7 @@ export function createIssuer(config, { repositories }) {
      * @param {string} [options.credentialOfferUri] Where the offer is served; when set, the offer is by reference.
      * @param {Object<string, *>} options.claims The credential's claims, to be stored with the offer.
      * @param {Array<ClaimPath>} [options.selectivelyDisclosable] Claim paths the Holder may withhold; none when omitted.
-     * @param {SignerConfig} options.credentialSigner Signs this offer's credentials; `x5c` only. The session repository must hand it back from `get`.
+     * @param {SignerConfig} options.credentialSigner Signs this offer's credentials; `x5c` only.
      * @param {Date} [options.now] Time to validate the signer chain at, defaults to the current time.
      * @returns {Promise<object>}
      */

@@ -61,12 +61,12 @@ async function verifyWallet(server, {
   return { dpop: verified.dpop, clientId: verified.clientAttestation.clientAttestation.payload.sub };
 }
 
-/** Spends the Pre-Authorized Code, only now that every check passed, and opens the issuance session. */
+/** Spends the Pre-Authorized Code, only now that every check passed, and opens the issuance session with the offer's credential data. */
 async function redeemOffer(preAuthorizedCode, { offers, sessions }) {
-  const offerId = await offers.redeem(preAuthorizedCode);
-  if (!offerId) throw oauthError(Oauth2ErrorCodes.InvalidGrant, 'The pre-authorized code was already used');
-  await sessions.create(offerId);
-  return offerId;
+  const redeemed = await offers.redeem(preAuthorizedCode);
+  if (!redeemed) throw oauthError(Oauth2ErrorCodes.InvalidGrant, 'The pre-authorized code was already used');
+  await sessions.create(redeemed.id, redeemed.credentialData);
+  return redeemed.id;
 }
 
 /**

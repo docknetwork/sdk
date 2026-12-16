@@ -29,13 +29,13 @@ export function createMemoryRepositories() {
         const offer = data.offers.get(code);
         if (!data.offers.delete(code)) return undefined;
         state.redeemed.push(code);
-        return offer.id;
+        return { id: offer.id, credentialData: data.credentialData.get(offer.id) };
       },
     },
     sessions: {
-      create: async (offerId) => {
+      create: async (offerId, credentialData) => {
         state.sessions.push(offerId);
-        data.sessions.set(offerId, data.credentialData.get(offerId));
+        data.sessions.set(offerId, credentialData);
       },
       get: async (offerId) => data.sessions.get(offerId),
       spend: async (offerId) => {

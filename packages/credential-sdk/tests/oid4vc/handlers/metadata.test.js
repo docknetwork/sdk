@@ -91,6 +91,12 @@ describe('issuer metadata', () => {
     });
   });
 
+  it('advertises anonymous Pre-Authorized Code access only when Wallet Attestation is not required', async () => {
+    expect((await issuerPromise).authorizationServerMetadata['pre-authorized_grant_anonymous_access_supported']).toBe(false);
+    const optional = await buildIssuer(issuerConfig({ walletAttestationRequired: false }), { repositories: createMemoryRepositories() });
+    expect(optional.authorizationServerMetadata['pre-authorized_grant_anonymous_access_supported']).toBe(true);
+  });
+
   it('publishes the access-token public key at jwks', async () => {
     const { kid } = testKeys.get(config.accessTokenKeyRef);
     const { keys } = (await issuerPromise).jwks;

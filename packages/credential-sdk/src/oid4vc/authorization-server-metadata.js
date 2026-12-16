@@ -8,12 +8,15 @@ import { preAuthorizedCodeGrantIdentifier } from '@openid4vc/oauth2';
  * @param {IssuerConfig} config
  * @param {Oauth2AuthorizationServer} authorizationServer The library object that creates the document.
  */
-export function buildAuthorizationServerMetadata({ issuerUrl, trustAnchors, walletSigningAlgs }, authorizationServer) {
+export function buildAuthorizationServerMetadata({
+  issuerUrl, trustAnchors, walletSigningAlgs, walletAttestationRequired,
+}, authorizationServer) {
   return authorizationServer.createAuthorizationServerMetadata({
     issuer: issuerUrl,
     token_endpoint: `${issuerUrl}/token`,
     jwks_uri: `${issuerUrl}/jwks`,
     grant_types_supported: [preAuthorizedCodeGrantIdentifier],
+    'pre-authorized_grant_anonymous_access_supported': !walletAttestationRequired,
     ...(trustAnchors.walletAttestationProviders && {
       token_endpoint_auth_methods_supported: ['attest_jwt_client_auth'],
       client_attestation_signing_alg_values_supported: walletSigningAlgs,

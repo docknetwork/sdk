@@ -5,9 +5,7 @@ import {
   Oauth2ErrorCodes, Oauth2ResourceServer, Oauth2ResourceUnauthorizedError, SupportedAuthenticationScheme,
 } from '@openid4vc/oauth2';
 import { Openid4vciIssuer } from '@openid4vc/openid4vci';
-import {
-  SUPPORTED_SIGNING_ALGS, MAX_PROOF_AGE_SECONDS, SKEW_SECONDS,
-} from './constants.js';
+import { MAX_PROOF_AGE_SECONDS, SKEW_SECONDS } from './constants.js';
 import { preventDpopReplay } from './dpop.js';
 import { hash } from './hash.js';
 import { createDecrypter, encryptJwe } from './jwe.js';
@@ -30,7 +28,7 @@ async function verifyAccessToken(callbacks, {
       authorizationServers: [{ ...authorizationServerMetadata, jwks_uri: `${config.issuerUrl}/jwks` }],
       allowedAuthenticationSchemes: [SupportedAuthenticationScheme.DPoP],
       allowedSkewInSeconds: SKEW_SECONDS,
-      dpop: { allowedSigningAlgs: SUPPORTED_SIGNING_ALGS, maxProofAgeSeconds: MAX_PROOF_AGE_SECONDS, allowedSkewInSeconds: SKEW_SECONDS },
+      dpop: { allowedSigningAlgs: config.walletSigningAlgs, maxProofAgeSeconds: MAX_PROOF_AGE_SECONDS, allowedSkewInSeconds: SKEW_SECONDS },
       now,
     }));
   } catch (error) {
@@ -175,7 +173,10 @@ export async function handleCredentialRequest({
   const proof = await verifyProof(openid4vciIssuer, {
     jwt, clientId, cNonce, parsed, libraryIssuerMetadata, now,
   });
-  if (proof.keyAttestation) await checkKeyAttestation(proof, cNonce, now, config.keyAttestationMaxAgeSeconds, config.batchSize);
+  if (!config.walletSigningAlgs.includes(proof.header.alg)) {
+    throw oauthError(Oauth2ErrorCodes.InvalidProof, `Proof must use ${config.walletSigningAlgs.join(', ')}`);
+  }
+  if (proof.keyAttestation) await checkKeyAttestation(proof, cNonce, now, config.keyAttestationMaxAgeSeconds, config.walletSigningAlgs, config.batchSize);
   const attestedKeys = proof.keyAttestation?.payload.attested_keys ?? [proof.signer.publicJwk];
   const signer = createSigner(await loadKeyPair(repositories.keys, session.credentialSigner.keyRef), session.credentialSigner);
   await spend(repositories, cNonce, subject);

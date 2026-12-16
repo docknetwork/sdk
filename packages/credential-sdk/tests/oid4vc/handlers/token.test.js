@@ -45,6 +45,10 @@ describe('issuer.handleTokenRequest', () => {
     await expect(call()).resolves.toBeDefined();
   });
 
+  it('rejects a DPoP proof signed with an algorithm outside walletSigningAlgs', async () => {
+    await rejection({ config: { ...config, walletSigningAlgs: ['ES384'] } }, Oauth2ErrorCodes.InvalidDpopProof);
+  });
+
   it('signs the access token with the key the Key Repository holds, fetched once', async () => {
     const { call, repositories } = await build();
     await call();

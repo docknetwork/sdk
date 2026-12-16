@@ -315,6 +315,28 @@ describe('createIssuerConfig', () => {
     it.each([[[]], [['RS256']], [['ES256', 'none']], ['ES256']])('rejects %j', (algs) => expect(check(withAlgs(algs))).rejects.toThrow());
   });
 
+  describe('walletSigningAlgs', () => {
+    const advertised = async (input) => {
+      const { authorizationServerMetadata: as, issuerMetadata } = await check(input);
+      return [
+        as.dpop_signing_alg_values_supported,
+        as.client_attestation_signing_alg_values_supported,
+        as.client_attestation_pop_signing_alg_values_supported,
+        issuerMetadata.credential_configurations_supported[PID_CONFIGURATION_ID].proof_types_supported.jwt.proof_signing_alg_values_supported,
+      ];
+    };
+
+    it('advertises every supported algorithm when unset', async () => {
+      expect(await advertised(issuerConfig())).toEqual(Array(4).fill(SUPPORTED_SIGNING_ALGS));
+    });
+
+    it('advertises the given list', async () => {
+      expect(await advertised(issuerConfig({ walletSigningAlgs: ['ES256', 'ES384'] }))).toEqual(Array(4).fill(['ES256', 'ES384']));
+    });
+
+    it.each([[[]], [['RS256']], [['ES256', 'none']], ['ES256']])('rejects %j', (algs) => rejects(issuerConfig({ walletSigningAlgs: algs })));
+  });
+
   it('treats Wallet Attestation providers as optional, but not when required', async () => {
     const { walletAttestationProviders: _providers, ...anchors } = issuerConfig().trustAnchors;
     await expect(check(issuerConfig({ walletAttestationRequired: undefined, trustAnchors: anchors }))).resolves.toBeDefined();

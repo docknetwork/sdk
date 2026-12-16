@@ -1,7 +1,7 @@
 import { Openid4vciVersion } from '@openid4vc/openid4vci';
 import { publishedJwk } from './key.js';
 import {
-  ENCRYPTION_ALG, ENCRYPTION_ENCS, ENCRYPTION_USAGE, SUPPORTED_SIGNING_ALGS,
+  ENCRYPTION_ALG, ENCRYPTION_ENCS, ENCRYPTION_USAGE,
 } from './constants.js';
 
 /** @import { IssuerConfig } from './issuer-config.js' */
@@ -17,7 +17,7 @@ import {
  */
 export function buildCredentialIssuerMetadata(config, openid4vciIssuer, { requestEncryptionKey }) {
   const {
-    issuerUrl, display, credentialConfigurations, batchSize, credentialRequestEncryption, credentialResponseEncryption,
+    issuerUrl, display, credentialConfigurations, batchSize, credentialRequestEncryption, credentialResponseEncryption, walletSigningAlgs,
   } = config;
   return openid4vciIssuer.createCredentialIssuerMetadata({
     credential_issuer: issuerUrl,
@@ -47,7 +47,7 @@ export function buildCredentialIssuerMetadata(config, openid4vciIssuer, { reques
         ...(c.credential_signing_alg_values_supported && { credential_signing_alg_values_supported: c.credential_signing_alg_values_supported }),
         cryptographic_binding_methods_supported: ['jwk'],
         proof_types_supported: {
-          jwt: { proof_signing_alg_values_supported: SUPPORTED_SIGNING_ALGS, ...(c.keyAttestationRequired && { key_attestations_required: {} }) },
+          jwt: { proof_signing_alg_values_supported: walletSigningAlgs, ...(c.keyAttestationRequired && { key_attestations_required: {} }) },
         },
         ...((c.display || c.claims) && {
           credential_metadata: { display: c.display, claims: c.claims },

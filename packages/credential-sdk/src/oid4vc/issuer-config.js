@@ -55,6 +55,9 @@ import { accessTokenSignerConfig, checkSigner, createSigner } from './signer.js'
  * @property {{required: boolean}} [credentialResponseEncryption] Whether credential responses may or must be encrypted; unset: they
  *   cannot be. Needs `credentialRequestEncryption`, and `required` needs it required (OpenID4VCI 1.0 §8.2).
  * @property {boolean} [walletAttestationRequired] Reject token requests without a Wallet Attestation; needs `walletAttestationProviders`. Default false.
+ * @property {Array<string>} [walletSigningAlgs] The algorithms wallets and their providers may sign with: DPoP proofs, Wallet Attestations
+ *   and their PoPs, credential proofs and Key Attestations. Advertised in the metadata and enforced. Non-empty list of
+ *   `SUPPORTED_SIGNING_ALGS`; default all of them.
  * @property {{issuer: (Array<string>|undefined), walletAttestationProviders: (Array<string>|undefined), keyAttestationProviders: (Array<string>|undefined)}} trustAnchors
  *   `issuer` is needed for an `x5c` metadata signer, and by every Credential Offer, whose `x5c` credential signer is checked against it. Without `walletAttestationProviders`, Wallet Attestation headers are ignored and the access token has no `client_id`.
  * @property {Array<{name: (string|undefined), locale: (string|undefined), logo: ({uri: string, alt_text: (string|undefined)}|undefined)}>} [display] Issuer display,
@@ -123,6 +126,13 @@ const checkClaim = (claim) => {
   }));
 };
 
+/** A list of signing algorithms, when given, is non-empty and has only supported ones. */
+const checkAlgs = (algs, name) => {
+  if (algs !== undefined && !(Array.isArray(algs) && algs.length > 0 && algs.every((a) => SUPPORTED_SIGNING_ALGS.includes(a)))) {
+    throw new Error(`${name} must be a non-empty list of ${SUPPORTED_SIGNING_ALGS.join(', ')}`);
+  }
+};
+
 const checkCredentialConfiguration = (id, c) => {
   try {
     if (!SUPPORTED_CREDENTIAL_FORMATS.includes(c?.format)) throw new Error(`format must be one of ${SUPPORTED_CREDENTIAL_FORMATS.join(', ')}`);
@@ -133,10 +143,7 @@ const checkCredentialConfiguration = (id, c) => {
       checkHasUri(d.background_image, 'display.background_image');
     });
     checkList(c.claims, 'claims', checkClaim);
-    const algs = c.credential_signing_alg_values_supported;
-    if (algs !== undefined && !(Array.isArray(algs) && algs.length > 0 && algs.every((a) => SUPPORTED_SIGNING_ALGS.includes(a)))) {
-      throw new Error(`credential_signing_alg_values_supported must be a non-empty list of ${SUPPORTED_SIGNING_ALGS.join(', ')}`);
-    }
+    checkAlgs(c.credential_signing_alg_values_supported, 'credential_signing_alg_values_supported');
   } catch (e) {
     throw new Error(`credential configuration "${id}": ${e.message}`);
   }
@@ -166,6 +173,7 @@ function checkIssuerConfigInput(config) {
   if (config.walletAttestationRequired && !config.trustAnchors.walletAttestationProviders) {
     throw new Error('walletAttestationRequired needs trustAnchors.walletAttestationProviders');
   }
+  checkAlgs(config.walletSigningAlgs, 'walletSigningAlgs');
   Object.keys(DEFAULT_LIFETIMES).forEach((key) => {
     const value = config[key];
     if (value !== undefined && !(Number.isInteger(value) && value > 0)) throw new Error(`${key} must be a positive integer (or unset)`);
@@ -218,13 +226,17 @@ export async function createIssuerConfig(input, { keyRepository, now = new Date(
       generateRandom: (length) => randomBytes(length),
     };
     const openid4vciIssuer = new Openid4vciIssuer({ callbacks });
-    const issuerMetadata = buildCredentialIssuerMetadata(input, openid4vciIssuer, {
+    const config = {
+      ...input,
+      ...Object.fromEntries(Object.entries(DEFAULT_LIFETIMES).map(([key, value]) => [key, input[key] ?? value])),
+      walletSigningAlgs: input.walletSigningAlgs ?? SUPPORTED_SIGNING_ALGS,
+    };
+    const issuerMetadata = buildCredentialIssuerMetadata(config, openid4vciIssuer, {
       requestEncryptionKey,
     });
     return {
-      ...input,
-      ...Object.fromEntries(Object.entries(DEFAULT_LIFETIMES).map(([key, value]) => [key, input[key] ?? value])),
-      authorizationServerMetadata: buildAuthorizationServerMetadata(input, new Oauth2AuthorizationServer({ callbacks })),
+      ...config,
+      authorizationServerMetadata: buildAuthorizationServerMetadata(config, new Oauth2AuthorizationServer({ callbacks })),
       issuerMetadata,
       ...(metadataSigner && {
         signedIssuerMetadata: await openid4vciIssuer.createSignedCredentialIssuerMetadataJwt({

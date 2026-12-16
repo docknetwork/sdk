@@ -13,12 +13,12 @@ describe('checkKeyAttestation', () => {
 
   it('tells distinct keys apart whatever their type', async () => {
     const keys = [rsa(), rsa()];
-    await expect(checkKeyAttestation(proofFor(keys), 'n', now, 300, 2)).resolves.toBeUndefined();
+    await expect(checkKeyAttestation(proofFor(keys), 'n', now, 300, ['ES256'], 2)).resolves.toBeUndefined();
   });
 
   it('rejects the same key twice, even with different extra members', async () => {
     const key = rsa();
-    await expect(checkKeyAttestation(proofFor([key, { ...key, kid: 'x' }]), 'n', now, 300, 2))
+    await expect(checkKeyAttestation(proofFor([key, { ...key, kid: 'x' }]), 'n', now, 300, ['ES256'], 2))
       .rejects.toMatchObject({ errorResponse: { error: Oauth2ErrorCodes.InvalidProof } });
   });
 });

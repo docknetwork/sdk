@@ -43,7 +43,10 @@ export const KEY_ALGS = {
   Ed25519: JwaSignatureAlgorithm.Ed25519,
   Ed448: JwaSignatureAlgorithm.Ed448,
 };
-/** The JWS algorithms we sign with, accept from wallets and advertise in metadata, including what a credential configuration may state in `credential_signing_alg_values_supported`. */
+/**
+ * The JWS algorithms we sign with, and the ones `walletSigningAlgs` and `credential_signing_alg_values_supported` may list;
+ * `walletSigningAlgs` defaults to all of them.
+ */
 export const SUPPORTED_SIGNING_ALGS = Object.keys(SIGNING_HASHES);
 /** The JWE key management algorithm of credential request and response encryption. */
 export const ENCRYPTION_ALG = JwaKeyManagementAlgorithm.ECDH_ES;

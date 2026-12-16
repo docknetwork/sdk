@@ -295,6 +295,9 @@ describe('issuer.handleCredentialRequest', () => {
     const attested = await newKey();
     await rejection({ attested, noAttestation: true, proofHeader: { jwk: attested.jwk, kid: undefined } }, Oauth2ErrorCodes.InvalidProof, 400);
   });
+  it('rejects a proof signed with an algorithm outside walletSigningAlgs', async () => {
+    await rejection({ config: { ...config, walletSigningAlgs: ['ES256'] }, attested: await newKey('ES384'), proofAlg: 'ES384' }, Oauth2ErrorCodes.InvalidProof, 400);
+  });
   it('rejects skipping the Key Attestation by naming a configuration that does not require it', async () => {
     const unattested = { ...config.credentialConfigurations[OTHER_CONFIGURATION_ID], keyAttestationRequired: false };
     const mixed = { ...config, credentialConfigurations: { ...config.credentialConfigurations, [OTHER_CONFIGURATION_ID]: unattested } };

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Oauth2AuthorizationServer, Oauth2ErrorCodes, preAuthorizedCodeGrantIdentifier } from '@openid4vc/oauth2';
 import {
   MAX_PROOF_AGE_SECONDS, SKEW_SECONDS,
-  SUPPORTED_SIGNING_ALGS, WALLET_ATTESTATION_HEADER, WALLET_ATTESTATION_POP_HEADER,
+  WALLET_ATTESTATION_HEADER, WALLET_ATTESTATION_POP_HEADER,
 } from './constants.js';
 import { hash } from './hash.js';
 import { loadKeyPair } from './key.js';
@@ -50,13 +50,13 @@ async function verifyWallet(server, {
       },
     }),
     dpop: {
-      required: true, allowedSigningAlgs: SUPPORTED_SIGNING_ALGS, maxProofAgeSeconds: MAX_PROOF_AGE_SECONDS, allowedSkewInSeconds: SKEW_SECONDS, ...parsed.dpop,
+      required: true, allowedSigningAlgs: config.walletSigningAlgs, maxProofAgeSeconds: MAX_PROOF_AGE_SECONDS, allowedSkewInSeconds: SKEW_SECONDS, ...parsed.dpop,
     },
     now,
   });
   await preventDpopReplay(request.headers, repositories.jtis);
   if (!verified.clientAttestation) return { dpop: verified.dpop };
-  checkWalletAttestation(verified.clientAttestation, config.walletAttestationMaxLifetimeSeconds);
+  checkWalletAttestation(verified.clientAttestation, config.walletAttestationMaxLifetimeSeconds, config.walletSigningAlgs);
   await preventWalletAttestationReplay(verified.clientAttestation, repositories.jtis);
   return { dpop: verified.dpop, clientId: verified.clientAttestation.clientAttestation.payload.sub };
 }

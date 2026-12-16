@@ -5,8 +5,8 @@ import { configNow, testKeys } from './helpers.js';
  * The issuer's repositories over Maps, with the rules every caller's repositories must follow: a Pre-Authorized Code is
  * redeemed once, a c_nonce and a session are spent once, and a jti is accepted once per kind. Tests
  * seed `data.offers`, `data.credentialData`, `data.sessions` and `data.nonces`, and assert on what
- * `state` recorded. `keys` starts with every key the test configs name; `state.keyFetches` lists the
- * Key References fetched.
+ * `state` recorded. `keys` starts as a copy of `testKeys` at creation, so build the config (which adds keys) first;
+ * `state.keyFetches` lists the Key References fetched.
  */
 export function createMemoryRepositories() {
   const data = {

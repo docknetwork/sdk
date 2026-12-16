@@ -26,7 +26,7 @@ describe('EUDI wallet issuance, end to end', () => {
     pids.forEach((pid) => expect(pid).toMatchObject(claims));
   });
 
-  it('stores a PID whose nested field is disclosed on its own', async () => {
+  it('stores a PID with a selectively disclosable nested field, every claim revealed', async () => {
     const issuer = await createMockIssuer();
     const nested = { ...claims, birth_place: { country: 'UK', locality: 'London' } };
     const offer = await issuer.createOffer({ claims: nested, selectivelyDisclosable: [['birth_place', 'country']] });

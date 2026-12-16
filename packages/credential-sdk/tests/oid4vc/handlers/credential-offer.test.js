@@ -105,9 +105,9 @@ describe('issuer.createCredentialOffer', () => {
 
     it('is rejected when its chain does not validate against the issuer trust anchors', async () => {
       const { trustAnchors } = issuerConfig();
-      await expect(offerWith(eudiPidSigner(), {
-        issuerConfigOverrides: { trustAnchors: { ...trustAnchors, issuer: [read('test-other-root.pem')] } },
-      })).rejects.toThrow();
+      const otherRoot = issuerConfig({ metadataSigner: undefined, trustAnchors: { ...trustAnchors, issuer: [read('test-other-root.pem')] } });
+      const issuer = await buildIssuer(otherRoot, { repositories: createMemoryRepositories() });
+      await expect(issuer.createCredentialOffer({ ...offer, credentialSigner: eudiPidSigner() })).rejects.toThrow();
     });
 
     it('is rejected when the issuer has no issuer trust anchors', async () => {

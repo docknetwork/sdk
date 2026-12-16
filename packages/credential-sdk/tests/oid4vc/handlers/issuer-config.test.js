@@ -76,6 +76,16 @@ describe('createIssuerConfig', () => {
     (issuerUrl) => rejects(issuerConfig({ issuerUrl })),
   );
 
+  it.each([['https://issuer.example/', 'https://issuer.example'], ['https://issuer.example/x//', 'https://issuer.example/x']])(
+    'drops the trailing slashes of issuer URL %s',
+    async (issuerUrl, trimmed) => {
+      const config = await check(issuerConfig({ issuerUrl }));
+      expect(config.issuerUrl).toBe(trimmed);
+      expect(config.authorizationServerMetadata).toMatchObject({ issuer: trimmed, token_endpoint: `${trimmed}/token` });
+      expect(config.issuerMetadata).toMatchObject({ credential_issuer: trimmed, credential_endpoint: `${trimmed}/credential` });
+    },
+  );
+
   describe('signer keys', () => {
     const slots = ['metadataSigner'];
     const distinctConfig = () => issuerConfig({ metadataSigner: jwkSigner() });
@@ -408,7 +418,11 @@ describe('createIssuerConfig', () => {
 
   it.each([
     ['empty', {}],
-    ['vct', { a: { format: FORMAT, vct: '' } }],
+    ['vct', {
+      a: {
+        format: FORMAT, vct: '', display: [{ name: 'n' }], validitySeconds: 1,
+      },
+    }],
     ['claims', {
       a: {
         format: FORMAT, vct: 'v', display: [{ name: 'n' }], validitySeconds: 1, claims: [['x']],
@@ -441,7 +455,7 @@ describe('createIssuerConfig', () => {
     }],
     ['validity', {
       a: {
-        format: FORMAT, vct: 'v', display: [{ name: 'n' }], validitySeconds: 0, claims: [],
+        format: FORMAT, vct: 'v', display: [{ name: 'n' }], validitySeconds: 0,
       },
     }],
   ])('rejects malformed credential configurations (%s)', (_name, credentialConfigurations) => rejects(issuerConfig({ credentialConfigurations })));

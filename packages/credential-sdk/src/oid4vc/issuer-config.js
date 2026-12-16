@@ -42,7 +42,7 @@ import { accessTokenSignerConfig, checkSigner, createSigner } from './signer.js'
 
 /**
  * @typedef {Object} IssuerConfigInput The raw inputs of one OID4VC issuer; everything a wallet discovers is built from them.
- * @property {string} issuerUrl
+ * @property {string} issuerUrl Trailing slashes are dropped.
  * @property {SignerConfig} [metadataSigner] When given, the issuer metadata is signed with it and served signed.
  * @property {string} accessTokenKeyRef Key Reference of the key that signs access tokens, with a supported signing algorithm. Its public key is published in `jwks`.
  * @property {number} [batchSize]
@@ -228,6 +228,7 @@ export async function createIssuerConfig(input, { keyRepository, now = new Date(
     const openid4vciIssuer = new Openid4vciIssuer({ callbacks });
     const config = {
       ...input,
+      issuerUrl: input.issuerUrl.replace(/\/+$/, ''),
       ...Object.fromEntries(Object.entries(DEFAULT_LIFETIMES).map(([key, value]) => [key, input[key] ?? value])),
       walletSigningAlgs: input.walletSigningAlgs ?? SUPPORTED_SIGNING_ALGS,
     };

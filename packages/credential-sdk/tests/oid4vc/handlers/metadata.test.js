@@ -1,6 +1,6 @@
-import { decodeJwt, decodeProtectedHeader } from 'jose';
+import { importX509, jwtVerify } from 'jose';
 import {
-  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, issuerConfig, testKeys,
+  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, b64, issuerConfig, read, testKeys,
 } from '../support/helpers.js';
 import { buildIssuer, createMemoryRepositories } from '../support/memory-repositories.js';
 
@@ -99,12 +99,11 @@ describe('issuer metadata', () => {
   });
 
   it('signs the metadata once, with the metadata signer chain', async () => {
-    const issuer = await issuerPromise;
-    const jwt = issuer.signedIssuerMetadata;
-    expect(decodeProtectedHeader(jwt)).toMatchObject({ alg: 'ES256', typ: 'openidvci-issuer-metadata+jwt' });
-    expect(decodeProtectedHeader(jwt).x5c).toHaveLength(1);
-    expect(decodeJwt(jwt)).toMatchObject({ sub: issuerUrl, credential_issuer: issuerUrl });
-    expect(issuer.signedIssuerMetadata).toBe(jwt);
+    const jwt = (await issuerPromise).signedIssuerMetadata;
+    const leaf = read('eudi-pid-signer.pem');
+    const { payload, protectedHeader } = await jwtVerify(jwt, await importX509(leaf, 'ES256'));
+    expect(protectedHeader).toMatchObject({ alg: 'ES256', typ: 'openidvci-issuer-metadata+jwt', x5c: [b64(leaf)] });
+    expect(payload).toMatchObject({ sub: issuerUrl, credential_issuer: issuerUrl });
   });
 
   it('fails with a plain error when the metadata key is gone from the repository', async () => {

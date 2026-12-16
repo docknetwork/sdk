@@ -196,7 +196,7 @@ export function createEudiWallet({
       if (!res.ok || contentType(res) !== JWT_TYPE) throw new Error(`Credential request failed: ${res.status} ${await res.text()}`);
       const { plaintext } = await compactDecrypt(await res.text(), responseKey.privateKey);
       const { credentials } = JSON.parse(new TextDecoder().decode(plaintext));
-      if (!Array.isArray(credentials) || credentials.length < keyCount) throw new Error(`Expected ${keyCount} credentials`);
+      if (!Array.isArray(credentials) || credentials.length !== keyCount) throw new Error(`Expected ${keyCount} credentials`);
       return Promise.all(keys.map((key, i) => verifyCredential(credentials[i].credential, key, { issuer, vct: configuration.vct })));
     },
   };

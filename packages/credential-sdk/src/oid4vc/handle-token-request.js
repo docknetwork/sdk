@@ -17,16 +17,13 @@ function parseRequest(server, { request, body, authorizationServerMetadata }) {
   return server.parseAccessTokenRequest({ request, accessTokenRequest: body, authorizationServerMetadata });
 }
 
-/** Only the Pre-Authorized Code grant, for a known offer that expects the Transaction Code it gets. */
+/** Only the Pre-Authorized Code grant, for a known offer; the library checks its Transaction Code. */
 async function findOffer(grant, offers) {
   if (grant.grantType !== preAuthorizedCodeGrantIdentifier) {
     throw oauthError(Oauth2ErrorCodes.UnsupportedGrantType, `The grant type '${grant.grantType}' is not supported`);
   }
   const offer = await offers.get(grant.preAuthorizedCode);
   if (!offer) throw oauthError(Oauth2ErrorCodes.InvalidGrant, "Invalid 'pre-authorized_code' provided");
-  if (!offer.txCode && grant.txCode !== undefined) {
-    throw oauthError(Oauth2ErrorCodes.InvalidRequest, "Request contains 'tx_code' that was not expected");
-  }
   return offer;
 }
 

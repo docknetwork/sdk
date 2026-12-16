@@ -26,7 +26,7 @@ const CREDENTIAL_URL = `${ISSUER}/credential`;
 /** Repositories holding the session `offer-1` and the c_nonce `c-nonce-1`. */
 export const createRepositories = ({ registerJti, session = { claims, selectivelyDisclosable: [['birth_date']] } } = {}) => {
   const repositories = createMemoryRepositories();
-  repositories.data.sessions.set('offer-1', { credentialSigner: eudiPidSigner(), ...session });
+  repositories.data.sessions.set('offer-1', { credentialConfigurationId: PID_CONFIGURATION_ID, credentialSigner: eudiPidSigner(), ...session });
   repositories.data.nonces.set('c-nonce-1', { expiresAt: new Date(now.getTime() + 60000) });
   return registerJti ? { ...repositories, jtis: { register: registerJti } } : repositories;
 };

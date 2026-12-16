@@ -75,7 +75,9 @@ export async function createMockIssuer({ batchSize } = {}) {
       });
       if (byReference) servedOffers.set(credentialOfferUri, credentialOfferObject);
       repositories.data.offers.set(preAuthorizedCode, { id, expiresAt: new Date(now.getTime() + OFFER_TTL_MS), txCode });
-      repositories.data.credentialData.set(id, { claims, selectivelyDisclosable, credentialSigner });
+      repositories.data.credentialData.set(id, {
+        credentialConfigurationId, claims, selectivelyDisclosable, credentialSigner,
+      });
       return { link: credentialOffer, txCode };
     },
   };

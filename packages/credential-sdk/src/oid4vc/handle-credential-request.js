@@ -163,6 +163,9 @@ export async function handleCredentialRequest({
   }
   const parsed = await parseRequest(openid4vciIssuer, body, libraryIssuerMetadata);
   checkRequestShape(parsed, config);
+  if (parsed.credentialConfigurationId !== session.credentialConfigurationId) {
+    throw oauthError(Oauth2ErrorCodes.InsufficientScope, 'The access token does not cover this credential configuration', { status: 403 });
+  }
   const [jwt] = parsed.proofs.jwt;
   const cNonce = proofNonce(jwt);
   await checkNonce(cNonce, repositories.nonces, now);

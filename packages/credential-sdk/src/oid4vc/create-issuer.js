@@ -31,8 +31,9 @@ import { parseTrustAnchors } from './verify-x5c-chain.js';
  *   expires; `txCode` is set only for offers with a Transaction Code. `redeem`: the offer id to exactly one caller, `undefined` to the rest (`invalid_grant`).
  */
 /**
- * @typedef {{create: function(string): Promise<void>, get: function(string): Promise<{claims: Object<string, *>, selectivelyDisclosable: Array<ClaimPath>, credentialSigner: SignerConfig}|undefined>, spend: function(string): Promise<boolean>}} SessionRepository
- *   `get`: the credential data and `x5c` credential signer config of the session the token endpoint opened; `undefined` rejects with `invalid_token` (401).
+ * @typedef {{create: function(string): Promise<void>, get: function(string): Promise<{credentialConfigurationId: string, claims: Object<string, *>, selectivelyDisclosable: Array<ClaimPath>, credentialSigner: SignerConfig}|undefined>, spend: function(string): Promise<boolean>}} SessionRepository
+ *   `get`: the offered credential configuration, credential data and `x5c` credential signer config of the session the token endpoint opened;
+ *   `undefined` rejects with `invalid_token` (401). A Credential Request naming another configuration rejects with `insufficient_scope` (403).
  *   `spend`: `true` to exactly one caller (else `invalid_token`).
  */
 /**
@@ -90,7 +91,7 @@ export function createIssuer(config, { repositories }) {
      * configuration, `claims`, the Claim paths and the credential signer (key in the Key Repository and matching its leaf,
      * chain validating against `trustAnchors.issuer`, algorithm in the configuration's `credential_signing_alg_values_supported` when set) before anything is stored, and rejects with a plain `Error` naming the failed check.
      * @param {object} options
-     * @param {string} options.credentialConfigurationId
+     * @param {string} options.credentialConfigurationId The session repository must hand it back from `get`.
      * @param {string} options.preAuthorizedCode
      * @param {object} [options.txCode] Transaction Code description to put in the grant.
      * @param {string} [options.txCode.input_mode] `'numeric'` or `'text'`.

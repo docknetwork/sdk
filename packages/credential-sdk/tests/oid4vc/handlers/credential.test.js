@@ -17,6 +17,7 @@ import {
 } from './credential-request.js';
 
 const SD = '_sd';
+const OTHER_CONFIGURATION_ID = 'urn:other:1';
 
 describe('issuer.handleCredentialRequest', () => {
   it('answers a valid JWE request with a PID bound to the attested key', async () => {
@@ -104,10 +105,13 @@ describe('issuer.handleCredentialRequest', () => {
     expect(JSON.parse(Buffer.from(pid.split('.')[0], 'base64url')).x5c).toEqual([b64(leafPem)]);
   });
 
-  it('takes the vct of the requested credential configuration', async () => {
-    const { call, responseKey } = await build({ body: { credential_configuration_id: 'urn:other:1' } });
+  it('takes the vct of the offered credential configuration', async () => {
+    const { call, responseKey } = await build({
+      body: { credential_configuration_id: OTHER_CONFIGURATION_ID },
+      session: { claims, credentialConfigurationId: OTHER_CONFIGURATION_ID },
+    });
     const pid = await receivePid(await call(), responseKey);
-    expect(JSON.parse(Buffer.from(pid.split('.')[1], 'base64url')).vct).toBe('urn:other:1');
+    expect(JSON.parse(Buffer.from(pid.split('.')[1], 'base64url')).vct).toBe(OTHER_CONFIGURATION_ID);
   });
 
   it('issues a credential with no disclosures when the session has no selectivelyDisclosable', async () => {
@@ -257,6 +261,12 @@ describe('issuer.handleCredentialRequest', () => {
     const { call } = await build({ repositories: override(createRepositories(), 'sessions', { get: async () => undefined }) });
     await expect(call()).rejects.toMatchObject({ errorResponse: { error: Oauth2ErrorCodes.InvalidToken }, status: 401 });
   });
+  it('rejects a credential configuration the session was not offered, spending nothing', async () => {
+    const { call, repositories } = await build({ body: { credential_configuration_id: OTHER_CONFIGURATION_ID } });
+    await expect(call()).rejects.toMatchObject({ errorResponse: { error: Oauth2ErrorCodes.InsufficientScope }, status: 403 });
+    expect(repositories.state.spentNonces).toEqual([]);
+    expect(repositories.state.spentSessions).toEqual([]);
+  });
   it('rejects an unknown c_nonce', () => rejection({ repositories: override(createRepositories(), 'nonces', { get: async () => undefined }) }, Oauth2ErrorCodes.InvalidNonce, 400));
   it('rejects an expired c_nonce', () => rejection({
     repositories: override(createRepositories(), 'nonces', { get: async () => ({ expiresAt: new Date(now.getTime() - 1000) }) }),
@@ -284,6 +294,18 @@ describe('issuer.handleCredentialRequest', () => {
   it('rejects a missing Key Attestation as invalid_proof', async () => {
     const attested = await newKey();
     await rejection({ attested, noAttestation: true, proofHeader: { jwk: attested.jwk, kid: undefined } }, Oauth2ErrorCodes.InvalidProof, 400);
+  });
+  it('rejects skipping the Key Attestation by naming a configuration that does not require it', async () => {
+    const unattested = { ...config.credentialConfigurations[OTHER_CONFIGURATION_ID], keyAttestationRequired: false };
+    const mixed = { ...config, credentialConfigurations: { ...config.credentialConfigurations, [OTHER_CONFIGURATION_ID]: unattested } };
+    const attested = await newKey();
+    await rejection({
+      config: mixed,
+      body: { credential_configuration_id: OTHER_CONFIGURATION_ID },
+      attested,
+      noAttestation: true,
+      proofHeader: { jwk: attested.jwk, kid: undefined },
+    }, Oauth2ErrorCodes.InsufficientScope, 403);
   });
   describe('Key Attestation not required', () => {
     const configurationsWith = (keyAttestationRequired) => ({

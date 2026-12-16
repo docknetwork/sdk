@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { decodeJwt, decodeProtectedHeader } from 'jose';
+import { decodeJwt } from 'jose';
 import { CommonMediaTypes } from '@owf/identity-common';
 import {
   Oauth2ErrorCodes, Oauth2ResourceServer, Oauth2ResourceUnauthorizedError, SupportedAuthenticationScheme,
@@ -168,9 +168,6 @@ export async function handleCredentialRequest({
   const [jwt] = parsed.proofs.jwt;
   const cNonce = proofNonce(jwt);
   await checkNonce(cNonce, repositories.nonces, now);
-  if (!trustAnchors.keyAttestationProviders && decodeProtectedHeader(jwt).key_attestation) {
-    throw oauthError(Oauth2ErrorCodes.InvalidProof, 'Key Attestation is not supported by this issuer');
-  }
   const proof = await verifyProof(openid4vciIssuer, {
     jwt, clientId, cNonce, parsed, libraryIssuerMetadata, now,
   });

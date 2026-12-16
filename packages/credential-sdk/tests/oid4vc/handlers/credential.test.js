@@ -342,6 +342,11 @@ describe('issuer.handleCredentialRequest', () => {
     it('rejects a Key Attestation when no Key Attestation Trust Anchors are configured', async () => {
       await rejection({ config: unsupported }, Oauth2ErrorCodes.InvalidProof, 400);
     });
+    it('rejects a proof whose header is not JSON as invalid_proof when no Key Attestation Trust Anchors are configured', async () => {
+      const payload = Buffer.from(JSON.stringify({ nonce: 'c-nonce-1' })).toString('base64url');
+      const proof = `${Buffer.from('not-json').toString('base64url')}.${payload}.c2ln`;
+      await rejection({ config: unsupported, proofs: [proof] }, Oauth2ErrorCodes.InvalidProof, 400);
+    });
     it('binds the credential to the proof jwk when no Key Attestation Trust Anchors are configured', async () => {
       const o = await ownKey();
       expect(await boundTo({ ...o, config: unsupported })).toMatchObject({ x: o.attested.jwk.x, y: o.attested.jwk.y });

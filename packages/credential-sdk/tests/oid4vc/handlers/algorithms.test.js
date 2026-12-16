@@ -32,7 +32,6 @@ describe.each(CASES)('%s end to end', (alg, curve, hash) => {
   it('signs access tokens, credentials and metadata with the key, and accepts wallet items in the algorithm', async () => {
     const validAt = [configNow, now];
     const issuerChain = await generatedChain('digitalSignature', curve, validAt);
-    // An RSA key signs PS256 unless its stored `alg` says otherwise.
     const storedAlg = curve === 'rsa' && alg !== 'PS256' ? alg : undefined;
     const keyRef = pemKeyRef(issuerChain.leafKeyPem, undefined, storedAlg);
     const providerChain = await generatedChain('digitalSignature', curve, validAt);
@@ -48,7 +47,6 @@ describe.each(CASES)('%s end to end', (alg, curve, hash) => {
     const provider = { x5c: providerChain.leafX5c, key: createPrivateKey(providerChain.leafKeyPem) };
     const header = { alg };
 
-    // Published documents.
     const issuer = createIssuer(
       JSON.parse(JSON.stringify(await createIssuerConfig(config, { keyRepository: createMemoryRepositories().keys, now: configNow }))),
       { repositories: createMemoryRepositories() },
@@ -70,7 +68,6 @@ describe.each(CASES)('%s end to end', (alg, curve, hash) => {
       credentialConfigurationId: PID_CONFIGURATION_ID, preAuthorizedCode: 'code-1', claims, credentialSigner, now: configNow,
     })).resolves.toBeDefined();
 
-    // Token: DPoP, Wallet Attestation and its PoP in the algorithm.
     const walletKey = await newKey(alg);
     const { call: requestToken } = await buildTokenRequest({
       config,
@@ -89,7 +86,6 @@ describe.each(CASES)('%s end to end', (alg, curve, hash) => {
     expect(decodeProtectedHeader(accessToken).alg).toBe(alg);
     expect(verifiesWith(accessToken, createPublicKey({ key: jwk, format: 'jwk' }))).toBe(true);
 
-    // Credential: DPoP, credential proof and Key Attestation in the algorithm.
     const attested = await newKey(alg);
     const { call: requestCredential, responseKey } = await build({
       config,

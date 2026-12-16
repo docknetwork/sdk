@@ -48,7 +48,6 @@ export async function verifyX5cChain(x5c, { trustAnchors, now = new Date() }) {
   });
   const { result, resultMessage, certificatePath } = await engine.verify();
   if (!result) throw new Error(`x5c chain validation failed: ${resultMessage}`);
-  // pkijs drops duplicate certificates and may validate a path that does not start at x5c[0]; its path holds the objects passed in.
   if (certificatePath[0] !== certs[0]) {
     throw new Error('x5c chain validation failed: the validated path does not start at x5c[0]');
   }

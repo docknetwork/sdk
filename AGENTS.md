@@ -62,7 +62,7 @@ yarn publish-packages          # changeset version && changeset publish
 ```
 
 Node/Yarn versions: `engines`/`packageManager` in the root `package.json`; most packages also declare
-their own `engines.node` (currently `>=22.12.0`) — check the package's own `package.json` if in doubt.
+their own `engines.node` (currently `>=22.0.0`) — check the package's own `package.json` if in doubt.
 `vc-delegation-engine` is the exception: it declares no `engines` field at all.
 
 ## Code Style & Conventions

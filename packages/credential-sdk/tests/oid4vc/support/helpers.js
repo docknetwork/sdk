@@ -19,7 +19,7 @@ export const nowSec = Math.floor(now.getTime() / 1000);
 
 /** A fresh key pair: the private key for signing or decrypting, the public key as a JWK. */
 export const newKey = async (alg = 'ES256') => {
-  if (alg === 'ES256K' || alg === 'Ed448') { // `jose` cannot generate secp256k1 or Ed448 keys
+  if (alg === 'ES256K' || alg === 'Ed448') {
     const { privateKey, publicKey } = alg === 'Ed448' ? generateKeyPairSync('ed448') : generateKeyPairSync('ec', { namedCurve: 'secp256k1' });
     return { privateKey, jwk: publicKey.export({ format: 'jwk' }) };
   }

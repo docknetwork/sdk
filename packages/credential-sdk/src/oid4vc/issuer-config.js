@@ -89,7 +89,6 @@ const checkTrustAnchors = (trustAnchors) => {
       let cert;
       try { cert = readCertificate(pem); } catch { throw new Error(`trustAnchors.${key} has an entry that is not a parsable certificate`); }
       if (!cert.ca) throw new Error(`trustAnchors.${key} has an entry that is not a CA certificate`);
-      // pkijs verifies certificate signatures only for RSA (plain or PSS) and the NIST ECDSA curves.
       const { asymmetricKeyType: type, asymmetricKeyDetails: details } = cert.publicKey;
       if (!(type === 'rsa' || type === 'rsa-pss' || (type === 'ec' && ['prime256v1', 'secp384r1', 'secp521r1'].includes(details.namedCurve)))) throw new Error(`trustAnchors.${key} has a CA certificate whose key is not RSA or a NIST ECDSA curve`);
     });

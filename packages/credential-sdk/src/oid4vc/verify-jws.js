@@ -27,7 +27,6 @@ export function createVerifyJws({ trustAnchors, now }) {
       const publicKey = signer.method === 'x5c'
         ? readCertificate(signer.x5c[0]).publicKey
         : createPublicKey({ key: signer.publicJwk, format: 'jwk' });
-      // The library binds a `jwk` signer by the key it embedded, so hand that back as given.
       const signerJwk = signer.method === 'x5c' ? publicKey.export({ format: 'jwk' }) : signer.publicJwk;
       assertKeyAllowedForSignatureAlgorithm({ jwk: signerJwk, alg: signer.alg });
       return verifyWith(publicKey, signer.alg, signingInputBytes, signature) ? { verified: true, signerJwk } : { verified: false };

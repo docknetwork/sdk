@@ -33,7 +33,7 @@
     "url": "https://github.com/docknetwork/sdk"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.12.0"
   },
   "dependencies": {
     "@astronautlabs/jsonpath": "^1.1.2",

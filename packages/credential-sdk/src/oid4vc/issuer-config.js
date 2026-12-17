@@ -100,8 +100,6 @@ const checkEncryption = ({ credentialRequestEncryption: req, credentialResponseE
   if (res?.required && !req.required) throw new Error('credentialResponseEncryption.required requires credentialRequestEncryption.required');
 };
 
-const isText = (value) => typeof value === 'string' && value !== '';
-
 const checkList = (list, what, checkEntry) => {
   if (list === undefined) return;
   if (!Array.isArray(list) || list.length === 0) throw new Error(`${what} must be a non-empty list when given`);
@@ -116,7 +114,7 @@ const checkHasUri = (image, what) => {
 };
 
 const checkClaim = (claim) => {
-  if (!Array.isArray(claim.path) || claim.path.length === 0 || !claim.path.every(isText)) {
+  if (!Array.isArray(claim.path) || claim.path.length === 0 || !claim.path.every((p) => typeof p === 'string' && p !== '')) {
     throw new Error('claims.path must be a non-empty list of non-empty strings');
   }
   if (claim.mandatory !== undefined && typeof claim.mandatory !== 'boolean') throw new Error('claims.mandatory must be a boolean');
@@ -135,7 +133,7 @@ const checkAlgs = (algs, name) => {
 const checkCredentialConfiguration = (id, c) => {
   try {
     if (!SUPPORTED_CREDENTIAL_FORMATS.includes(c?.format)) throw new Error(`format must be one of ${SUPPORTED_CREDENTIAL_FORMATS.join(', ')}`);
-    if (!isText(c.vct)) throw new Error('vct must be a non-empty string');
+    if (typeof c.vct !== 'string' || c.vct === '') throw new Error('vct must be a non-empty string');
     if (!Number.isInteger(c.validitySeconds) || c.validitySeconds <= 0) throw new Error('validitySeconds must be a positive integer');
     checkList(c.display, 'display', (d) => {
       checkHasUri(d.logo, 'display.logo');

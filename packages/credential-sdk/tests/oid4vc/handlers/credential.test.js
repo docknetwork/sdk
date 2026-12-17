@@ -271,6 +271,11 @@ describe('issuer.handleCredentialRequest', () => {
   it.each([['after', -1000], ['at', 0]])('rejects a c_nonce %s its expiry', (_when, offsetMs) => rejection({
     repositories: override(createRepositories(), 'nonces', { get: async () => ({ expiresAt: new Date(now.getTime() + offsetMs) }) }),
   }, Oauth2ErrorCodes.InvalidNonce, 400));
+  it('accepts a c_nonce 1 ms before its expiry', async () => {
+    const repositories = createRepositories();
+    repositories.data.nonces.set('c-nonce-1', { expiresAt: new Date(now.getTime() + 1) });
+    await expect((await build({ repositories })).call()).resolves.toBeDefined();
+  });
 
   it('spends the session once: a replayed request is invalid_token', async () => {
     const repositories = createRepositories();

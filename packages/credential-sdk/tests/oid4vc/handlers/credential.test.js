@@ -399,6 +399,7 @@ describe('issuer.handleCredentialRequest', () => {
     await rejection({ attested, proofAlg: alg }, Oauth2ErrorCodes.InvalidProof);
   });
   it('rejects an unknown credential_configuration_id', () => rejection({ body: { credential_configuration_id: 'urn:nope' } }, Oauth2ErrorCodes.UnknownCredentialConfiguration));
+  it('rejects a credential_identifier', () => rejection({ body: { credential_configuration_id: undefined, credential_identifier: 'id-1' } }, Oauth2ErrorCodes.UnknownCredentialIdentifier));
   it('rejects response-encryption parameters in a body that is not encrypted', () => rejection({ jwe: false }, Oauth2ErrorCodes.InvalidEncryptionParameters));
   it('rejects a missing credential_response_encryption', () => rejection({ noResponseEncryption: true }, Oauth2ErrorCodes.InvalidEncryptionParameters));
   describe('response-encryption JWK the issuer cannot encrypt to', () => {

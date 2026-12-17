@@ -66,10 +66,11 @@ async function parseRequest(openid4vciIssuer, body, libraryIssuerMetadata) {
   }
 }
 
-/** One of our configurations, exactly one `jwt` proof. */
+/** One of our configurations, exactly one `jwt` proof. The token response issues no credential identifiers, so every one is unknown. */
 function checkRequestShape(parsed, config) {
   const raw = parsed.credentialRequest;
-  if (!Object.prototype.hasOwnProperty.call(config.credentialConfigurations, parsed.credentialConfigurationId) || raw.credential_identifier || raw.format) {
+  if (raw.credential_identifier) throw oauthError(Oauth2ErrorCodes.UnknownCredentialIdentifier, 'Unknown credential_identifier');
+  if (!Object.hasOwn(config.credentialConfigurations, parsed.credentialConfigurationId) || raw.format) {
     throw oauthError(Oauth2ErrorCodes.UnknownCredentialConfiguration, 'Unknown credential_configuration_id');
   }
   const jwts = parsed.proofs?.jwt;

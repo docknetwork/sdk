@@ -21,8 +21,8 @@ import { accessTokenSignerConfig, checkSigner, createSigner } from './signer.js'
  * @typedef {Object} CredentialConfiguration
  * @property {string} format The credential format (OpenID4VCI 1.0 Appendix A); only `dc+sd-jwt` is supported.
  * @property {string} vct
- * @property {Array<{path: Array<string>, mandatory: (boolean|undefined), display: (Array<{name: (string|undefined), locale: (string|undefined)}>|undefined)}>} [claims]
- *   Claim metadata, OpenID4VCI 1.0 §12.2.4. Non-empty when given.
+ * @property {Array<{path: Array<string|number|null>, mandatory: (boolean|undefined), display: (Array<{name: (string|undefined), locale: (string|undefined)}>|undefined)}>} [claims]
+ *   Claim metadata, OpenID4VCI 1.0 §12.2.4. Non-empty when given. A `path` step is a key, an array index or `null` (every element).
  * @property {Array<CredentialDisplay>} [display] Non-empty when given.
  * @property {number} validitySeconds
  * @property {boolean} [keyAttestationRequired] Needs `trustAnchors.keyAttestationProviders`; default false.
@@ -114,8 +114,9 @@ const checkHasUri = (image, what) => {
 };
 
 const checkClaim = (claim) => {
-  if (!Array.isArray(claim.path) || claim.path.length === 0 || !claim.path.every((p) => typeof p === 'string' && p !== '')) {
-    throw new Error('claims.path must be a non-empty list of non-empty strings');
+  if (!Array.isArray(claim.path) || claim.path.length === 0
+    || !claim.path.every((p) => (typeof p === 'string' && p !== '') || (Number.isInteger(p) && p >= 0) || p === null)) {
+    throw new Error('claims.path must be a non-empty list of non-empty strings, non-negative integers or null');
   }
   if (claim.mandatory !== undefined && typeof claim.mandatory !== 'boolean') throw new Error('claims.mandatory must be a boolean');
   checkList(claim.display, 'claims.display', (d) => ['name', 'locale'].forEach((key) => {
@@ -236,11 +237,9 @@ export async function createIssuerConfig(input, { keyRepository, now = new Date(
       ...config,
       authorizationServerMetadata: buildAuthorizationServerMetadata(config, new Oauth2AuthorizationServer({ callbacks })),
       issuerMetadata,
-      ...(metadataSigner && {
-        signedIssuerMetadata: await openid4vciIssuer.createSignedCredentialIssuerMetadataJwt({
-          credentialIssuerMetadata: issuerMetadata,
-          signer: metadataSigner.description,
-        }),
+      signedIssuerMetadata: metadataSigner && await openid4vciIssuer.createSignedCredentialIssuerMetadataJwt({
+        credentialIssuerMetadata: issuerMetadata,
+        signer: metadataSigner.description,
       }),
       jwks: { keys: [createSigner(accessTokenKey, accessTokenConfig).description.publicJwk] },
     };

@@ -51,6 +51,12 @@ describe('createIssuerConfig', () => {
       expect(config.signedIssuerMetadata).toBeUndefined();
     });
 
+    it('drops the signed metadata when a stored config is rebuilt with signing off', async () => {
+      const stored = JSON.parse(JSON.stringify(await create()));
+      const config = await create({ ...stored, metadataSigner: undefined });
+      expect(config.signedIssuerMetadata).toBeUndefined();
+    });
+
     it('holds no private key material', async () => {
       const json = JSON.stringify(await create());
       expect(json).not.toContain('"d":');
@@ -473,6 +479,21 @@ describe('createIssuerConfig', () => {
       ...noDisplay,
       credentialConfigurations: { a: { format: FORMAT, vct: 'v', validitySeconds: 1 } },
     }, { repositories: createMemoryRepositories() });
+  });
+
+  describe('claim metadata path', () => {
+    const withPath = (path) => issuerConfig({
+      credentialConfigurations: {
+        a: {
+          format: FORMAT, vct: 'v', validitySeconds: 1, claims: [{ path }],
+        },
+      },
+    });
+    it.each([[['nationalities', null]], [['nationalities', 0]]])('publishes %j', async (path) => {
+      const { issuerMetadata } = await check(withPath(path));
+      expect(issuerMetadata.credential_configurations_supported.a.credential_metadata.claims[0].path).toEqual(path);
+    });
+    it.each([[['nationalities', -1]], [['nationalities', 0.5]], [['nationalities', {}]], [['']]])('refuses %j', (path) => rejects(withPath(path)));
   });
 
   it('rejects an empty issuer display, and a logo without uri', async () => {

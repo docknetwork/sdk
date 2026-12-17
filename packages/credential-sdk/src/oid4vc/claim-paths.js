@@ -1,12 +1,16 @@
+import { SdJwtVcInstance } from '@sd-jwt/sd-jwt-vc';
+
 /**
  * A Claim path is an array of object keys (strings) and array indexes (non-negative integers) that
  * points at one Claim inside a credential's claims.
  * @typedef {Array<string|number>} ClaimPath
  */
 
-const RESERVED_CLAIMS = ['iss', 'vct', 'iat', 'nbf', 'exp', 'cnf', 'status', 'sub', '_sd', '_sd_alg', 'vct#integrity'];
+/** Top-level claims the minted credential sets itself; SD-JWT's own keys are refused at any depth by the library. */
+const RESERVED_CLAIMS = ['iss', 'vct', 'iat', 'nbf', 'exp', 'cnf', 'status', 'sub', 'vct#integrity'];
 /** Steps `disclosureFrame` would follow into a prototype or constructor instead of the frame. */
 const UNSAFE_STEPS = ['__proto__', 'constructor', 'prototype'];
+const sdJwtVc = new SdJwtVcInstance();
 
 const SD = '_sd';
 export const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -24,6 +28,8 @@ const isStep = (step) => typeof step === 'string' || (Number.isInteger(step) && 
 
 /**
  * Checks an offer's claims and the Claim paths that may be disclosed; throws a plain `Error` naming the failed check.
+ * SD-JWT's own keys are refused at any depth, with the same check minting uses, so they fail before the offer is
+ * stored, not after the session is spent.
  *
  * @param {Record<string, unknown>} claims
  * @param {ClaimPath[]} claimPaths
@@ -32,6 +38,7 @@ export function validateClaimPaths(claims, claimPaths) {
   if (!isObject(claims)) throw new Error('claims must be an object');
   const reserved = Object.keys(claims).filter((name) => RESERVED_CLAIMS.includes(name));
   if (reserved.length > 0) throw new Error(`claims may not contain reserved names: ${reserved.join(', ')}`);
+  sdJwtVc.validateReservedFields(claims);
   claimPaths.forEach((path) => {
     const shown = JSON.stringify(path);
     if (!Array.isArray(path) || path.length === 0) throw new Error(`Claim path must be a non-empty array: ${shown}`);

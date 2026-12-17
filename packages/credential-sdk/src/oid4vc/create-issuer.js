@@ -98,7 +98,8 @@ export function createIssuer(config, { repositories }) {
      * chain validating against `trustAnchors.issuer`, algorithm in the configuration's `credential_signing_alg_values_supported` when set) before anything is stored, and rejects with a plain `Error` naming the failed check.
      * @param {object} options
      * @param {string} options.credentialConfigurationId
-     * @param {string} options.preAuthorizedCode
+     * @param {string} [options.preAuthorizedCode] Generated when omitted; store the offer under the code in the returned
+     *   `credentialOfferObject.grants['urn:ietf:params:oauth:grant-type:pre-authorized_code']['pre-authorized_code']`.
      * @param {object} [options.txCode] Transaction Code description to put in the grant.
      * @param {string} [options.txCode.input_mode] `'numeric'` or `'text'`.
      * @param {number} [options.txCode.length]

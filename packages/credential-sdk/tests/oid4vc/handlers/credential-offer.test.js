@@ -22,6 +22,16 @@ describe('issuer.createCredentialOffer', () => {
     });
   });
 
+  it('generates a fresh Pre-Authorized Code when none is given', async () => {
+    const issuer = await buildIssuer(config, { repositories: createMemoryRepositories() });
+    const { preAuthorizedCode: _code, ...withoutCode } = offer;
+    const codeOf = async () => (await issuer.createCredentialOffer(withoutCode))
+      .credentialOfferObject.grants['urn:ietf:params:oauth:grant-type:pre-authorized_code']['pre-authorized_code'];
+    const [first, second] = await Promise.all([codeOf(), codeOf()]);
+    expect(first).toMatch(/^[\w-]{43}$/);
+    expect(second).not.toBe(first);
+  });
+
   it('adds the Transaction Code description and an offer URI when given', async () => {
     const issuer = await buildIssuer(config, { repositories: createMemoryRepositories() });
     const credentialOfferUri = `${config.issuerUrl}/offers/1`;
@@ -53,6 +63,8 @@ describe('issuer.createCredentialOffer', () => {
   it.each([
     ['an unknown configuration', { credentialConfigurationId: 'urn:nope' }],
     ['a reserved claim name', { claims: { ...claims, cnf: {} } }],
+    ['an SD-JWT key nested in an object', { claims: { ...claims, address: { _sd: [] } } }],
+    ['an SD-JWT key inside an array item', { claims: { ...claims, extra: [{ '...': 'x' }] } }],
     ['claims that are not an object', { claims: [] }],
     ['an empty Claim path', { selectivelyDisclosable: [[]] }],
     ['a null wildcard', { selectivelyDisclosable: [['nationalities', null]] }],

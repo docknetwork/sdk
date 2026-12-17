@@ -89,7 +89,7 @@ function proofNonce(jwt) {
 /** The proof's `nonce` must be a live `c_nonce` this issuer issued. */
 async function checkNonce(cNonce, nonces, now) {
   const entry = typeof cNonce === 'string' ? await nonces.get(cNonce) : undefined;
-  if (!entry || entry.expiresAt.getTime() < now.getTime()) throw oauthError(Oauth2ErrorCodes.InvalidNonce, 'Unknown or expired c_nonce');
+  if (!entry || entry.expiresAt.getTime() <= now.getTime()) throw oauthError(Oauth2ErrorCodes.InvalidNonce, 'Unknown or expired c_nonce');
 }
 
 /**

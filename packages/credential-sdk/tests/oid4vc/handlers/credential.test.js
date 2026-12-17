@@ -268,8 +268,8 @@ describe('issuer.handleCredentialRequest', () => {
     expect(repositories.state.spentSessions).toEqual([]);
   });
   it('rejects an unknown c_nonce', () => rejection({ repositories: override(createRepositories(), 'nonces', { get: async () => undefined }) }, Oauth2ErrorCodes.InvalidNonce, 400));
-  it('rejects an expired c_nonce', () => rejection({
-    repositories: override(createRepositories(), 'nonces', { get: async () => ({ expiresAt: new Date(now.getTime() - 1000) }) }),
+  it.each([['after', -1000], ['at', 0]])('rejects a c_nonce %s its expiry', (_when, offsetMs) => rejection({
+    repositories: override(createRepositories(), 'nonces', { get: async () => ({ expiresAt: new Date(now.getTime() + offsetMs) }) }),
   }, Oauth2ErrorCodes.InvalidNonce, 400));
 
   it('spends the session once: a replayed request is invalid_token', async () => {

@@ -1,16 +1,20 @@
+import { isJwtTyp } from '@owf/identity-common';
 import { Oauth2ErrorCodes } from '@openid4vc/oauth2';
 import { calculateJwkThumbprint, decodeJwt } from 'jose';
-import { PROOF_TYP, SKEW_SECONDS } from './constants.js';
+import { KEY_PROOF_JWT_TYP, SKEW_SECONDS } from './constants.js';
 import { oauthError } from './oauth-error.js';
 
 /**
- * Verifies a proof that names its key only by `kid` against the first `maxKeys` keys of its
- * `key_attestation`; OpenID4VCI does not define what such a `kid` means.
+ * Refuses a proof that carries `x5c`: the metadata publishes `jwk` only, and the Trust Anchors of `base` are
+ * meant for Key Attestations. That refusal matches `typ` as the library does, `application/` prefix included.
+ * Verifies a proof that names its key only by `kid` against the first `maxKeys` keys of its `key_attestation`;
+ * OpenID4VCI does not define what such a `kid` means.
  * @param {number} maxKeys
  */
 export const withAttestedKeys = (base, maxKeys) => async (signer, ctx) => {
-  const { typ, key_attestation: attestation } = ctx.protectedHeader;
-  if (signer.method !== 'custom' || typ !== PROOF_TYP) return base(signer, ctx);
+  const { typ, x5c, key_attestation: attestation } = ctx.protectedHeader;
+  if (x5c !== undefined && isJwtTyp(typ, KEY_PROOF_JWT_TYP)) return { verified: false };
+  if (signer.method !== 'custom' || typ !== KEY_PROOF_JWT_TYP) return base(signer, ctx);
   try {
     const keys = decodeJwt(attestation).attested_keys;
     const results = await Promise.all((Array.isArray(keys) ? keys.slice(0, maxKeys) : [])

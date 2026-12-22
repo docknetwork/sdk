@@ -16,14 +16,15 @@ import { readCertificate, verifyX5cChain } from './verify-x5c-chain.js';
  * @param {object} options
  * @param {Array<TrustAnchor>} options.trustAnchors
  *   CA certificates parsed by `parseTrustAnchors`, for `x5c` signers.
+ * @param {boolean} [options.enforceHaipX5cRules]
  * @param {Date} [options.now] Chain validation time, defaults to the current time.
  * @returns {VerifyJwsCallback}
  */
-export function createVerifyJws({ trustAnchors, now }) {
+export function createVerifyJws({ trustAnchors, enforceHaipX5cRules, now }) {
   return async (signer, { signingInputBytes, signature }) => {
     if (!SUPPORTED_SIGNING_ALGS.includes(signer.alg) || (signer.method !== 'x5c' && signer.method !== 'jwk')) return { verified: false };
     try {
-      if (signer.method === 'x5c') await verifyX5cChain(signer.x5c, { trustAnchors, now });
+      if (signer.method === 'x5c') await verifyX5cChain(signer.x5c, { trustAnchors, enforceHaipX5cRules, now });
       const publicKey = signer.method === 'x5c'
         ? readCertificate(signer.x5c[0]).publicKey
         : createPublicKey({ key: signer.publicJwk, format: 'jwk' });

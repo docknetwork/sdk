@@ -1,4 +1,6 @@
-import { generateKeyPairSync, randomBytes, webcrypto } from 'node:crypto';
+import {
+  generateKeyPairSync, randomBytes, webcrypto,
+} from 'node:crypto';
 import { createCertificate } from '@owf/x509';
 
 const CA_ALG = { name: 'ECDSA', namedCurve: 'P-256' };
@@ -92,9 +94,10 @@ export async function generatedCaWithKey(keyType) {
  */
 export async function generatedChainWithIntermediate(intermediateIsCa) {
   const validAt = [new Date()];
-  const newKey = () => webcrypto.subtle.generateKey(CA_ALG, true, ['sign', 'verify']);
   const spkiOf = async (key) => new Uint8Array(await webcrypto.subtle.exportKey('spki', key.publicKey));
-  const [rootKey, intermediateKey, leafKey] = await Promise.all([newKey(), newKey(), newKey()]);
+  const rootKey = await webcrypto.subtle.generateKey(CA_ALG, true, ['sign', 'verify']);
+  const intermediateKey = await webcrypto.subtle.generateKey(CA_ALG, true, ['sign', 'verify']);
+  const leafKey = await webcrypto.subtle.generateKey(CA_ALG, true, ['sign', 'verify']);
   const root = await buildCertificate({
     cn: 'Test Root', spki: await spkiOf(rootKey), issuer: { key: rootKey }, basicConstraints: { cA: true }, validAt,
   });
@@ -105,4 +108,21 @@ export async function generatedChainWithIntermediate(intermediateIsCa) {
     cn: 'Test Leaf', spki: await spkiOf(leafKey), issuer: { key: intermediateKey, certificate: intermediate }, keyUsage: ['digitalSignature'], validAt,
   });
   return { caPem: root.pem, x5c: [leaf, intermediate].map((cert) => Buffer.from(cert.der).toString('base64')) };
+}
+
+export async function issueCertificate(cn, {
+  issuer, ca = true, key, validAt = [new Date()],
+} = {}) {
+  const subjectKey = key ?? await webcrypto.subtle.generateKey(CA_ALG, true, ['sign', 'verify']);
+  const certificate = await buildCertificate({
+    cn,
+    spki: new Uint8Array(await webcrypto.subtle.exportKey('spki', subjectKey.publicKey)),
+    issuer: { key: issuer?.key ?? subjectKey, certificate: issuer?.certificate },
+    keyUsage: ca ? ['keyCertSign', 'digitalSignature'] : ['digitalSignature'],
+    basicConstraints: { cA: ca },
+    validAt,
+  });
+  return {
+    key: subjectKey, certificate, pem: certificate.pem, x5c: Buffer.from(certificate.der).toString('base64'),
+  };
 }

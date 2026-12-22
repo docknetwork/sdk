@@ -16,7 +16,10 @@ import { oauthError } from './oauth-error.js';
 import { createSigner } from './signer.js';
 import { createVerifyJws } from './verify-jws.js';
 
-/** Access token (pinned key, via `getJwks`; never the token's own header or a fetch) + DPoP. */
+/**
+ * Access token (pinned key, via `getJwks`; never the token's own header or a fetch) + DPoP.
+ * RFC 6750 §3.1: a request that did not try `DPoP` gets the challenge alone, with no error.
+ */
 async function verifyAccessToken(callbacks, {
   config, request, authorizationServerMetadata, repositories, now,
 }) {
@@ -33,6 +36,9 @@ async function verifyAccessToken(callbacks, {
     }));
   } catch (error) {
     if (!(error instanceof Oauth2ResourceUnauthorizedError)) throw error;
+    if (request.headers.get('Authorization')?.split(' ')[0].toLowerCase() !== 'dpop') {
+      throw oauthError(undefined, undefined, { status: 401, scheme: SupportedAuthenticationScheme.DPoP, cause: error });
+    }
     const [header] = error.wwwAuthenticateHeaders;
     throw oauthError(header?.error ?? Oauth2ErrorCodes.InvalidToken, header?.error_description ?? 'Invalid access token', {
       status: 401, scheme: SupportedAuthenticationScheme.DPoP, cause: error,
@@ -50,7 +56,7 @@ async function verifyAccessToken(callbacks, {
 async function parseRequest(openid4vciIssuer, body, libraryIssuerMetadata) {
   const isJsonObject = typeof body === 'object' && body !== null && !Array.isArray(body);
   if (!isJsonObject && !(typeof body === 'string' && body.split('.').length === 5)) {
-    throw oauthError(Oauth2ErrorCodes.InvalidRequest, 'The request body is neither a JSON object nor a compact JWE');
+    throw oauthError(Oauth2ErrorCodes.InvalidCredentialRequest, 'The request body is neither a JSON object nor a compact JWE');
   }
   try {
     return await openid4vciIssuer.parseCredentialRequest({
@@ -141,11 +147,12 @@ export async function handleCredentialRequest({
   config, repositories, trustAnchors, authorizationServerMetadata, libraryIssuerMetadata, jwks,
 }, { request: { headers, body }, now = new Date() }) {
   const { issuerUrl } = config;
+  const verifyJws = createVerifyJws({ trustAnchors: trustAnchors.keyAttestation, enforceHaipX5cRules: config.enforceHaipX5cRules, now });
   const callbacks = {
     hash,
     generateRandom: (length) => randomBytes(length),
     encryptJwe,
-    verifyJws: withAttestedKeys(createVerifyJws({ trustAnchors: trustAnchors.keyAttestationProviders ?? [], now }), config.batchSize ?? 1),
+    verifyJws: withAttestedKeys(verifyJws, config.batchSize ?? 1),
     getJwks: async () => jwks,
   };
   const openid4vciIssuer = new Openid4vciIssuer({ callbacks });
@@ -175,7 +182,7 @@ export async function handleCredentialRequest({
   if (!config.walletSigningAlgs.includes(proof.header.alg)) {
     throw oauthError(Oauth2ErrorCodes.InvalidProof, `Proof must use ${config.walletSigningAlgs.join(', ')}`);
   }
-  if (proof.keyAttestation) await checkKeyAttestation(proof, cNonce, now, config.keyAttestationMaxAgeSeconds, config.walletSigningAlgs, config.batchSize);
+  if (proof.keyAttestation) await checkKeyAttestation(proof, cNonce, now, config.keyAttestation.maxAgeSeconds, config.walletSigningAlgs, config.batchSize);
   const attestedKeys = proof.keyAttestation?.payload.attested_keys ?? [proof.signer.publicJwk];
   const signer = createSigner(await loadKeyPair(repositories.keys, session.credentialSigner.keyRef), session.credentialSigner);
   await spend(repositories, cNonce, subject);

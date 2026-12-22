@@ -1,4 +1,5 @@
-import { now, read, walletProvider } from '../support/helpers.js';
+import { PID_ISSUER_CA_PEM } from '../support/fixtures.js';
+import { now, walletProvider } from '../support/helpers.js';
 import { createMockIssuer } from './issuer.js';
 import { createEudiWallet } from './wallet.js';
 
@@ -17,7 +18,7 @@ describe('EUDI wallet issuance, end to end', () => {
     });
     expect(offer.link).toContain(delivery === BY_REFERENCE ? 'credential_offer_uri=' : 'credential_offer=');
     const wallet = createEudiWallet({
-      fetch: issuer.fetch, provider: walletProvider, issuerTrustAnchors: [read('pid-issuer-ca-02.pem')], now,
+      fetch: issuer.fetch, provider: walletProvider, issuerTrustAnchors: [PID_ISSUER_CA_PEM], now,
     });
 
     const pids = await wallet.issue(offer.link, { txCode: offer.txCode });
@@ -31,7 +32,7 @@ describe('EUDI wallet issuance, end to end', () => {
     const nested = { ...claims, birth_place: { country: 'UK', locality: 'London' } };
     const offer = await issuer.createOffer({ claims: nested, selectivelyDisclosable: [['birth_place', 'country']] });
     const wallet = createEudiWallet({
-      fetch: issuer.fetch, provider: walletProvider, issuerTrustAnchors: [read('pid-issuer-ca-02.pem')], now,
+      fetch: issuer.fetch, provider: walletProvider, issuerTrustAnchors: [PID_ISSUER_CA_PEM], now,
     });
 
     const [pid] = await wallet.issue(offer.link);

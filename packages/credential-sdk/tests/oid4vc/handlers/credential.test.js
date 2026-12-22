@@ -2,13 +2,15 @@ import {
   createHash, createPrivateKey, createPublicKey, generateKeyPairSync,
 } from 'node:crypto';
 import { Oauth2ErrorCodes } from '@openid4vc/oauth2';
+import { toDer } from '@owf/x509';
 import {
   calculateJwkThumbprint, compactVerify, decodeProtectedHeader, exportJWK, importX509,
 } from 'jose';
 import { SdJwtVcInstance } from '@sd-jwt/sd-jwt-vc';
 
+import { EUDI_PID_SIGNER_PEM, OTHER_ROOT_PEM, WALLET_PROVIDER_LEAF_PEM } from '../support/fixtures.js';
 import {
-  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, newKeyRef, EUDI_PID_SIGNER_KEY_REF, b64, newKey, now, nowSec, pemKeyRef, read, testKeys, eudiPidSigner, walletProvider,
+  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, newKeyRef, EUDI_PID_SIGNER_KEY_REF, newKey, now, nowSec, pemKeyRef, testKeys, eudiPidSigner, walletProvider,
 } from '../support/helpers.js';
 import { generatedChain } from '../support/generated-chain.js';
 import { Oauth2ServerErrorResponseError } from '../../../src/oid4vc/index.js';
@@ -28,7 +30,7 @@ describe('issuer.handleCredentialRequest', () => {
     } = await build();
     const pid = await receivePid(await call(), responseKey);
 
-    const signerKey = await importX509(read('eudi-pid-signer.pem'), 'ES256');
+    const signerKey = await importX509(EUDI_PID_SIGNER_PEM, 'ES256');
     const sdJwt = new SdJwtVcInstance({
       hasher: (d, alg) => createHash(alg.replace('-', '')).update(d).digest(),
       verifier: async (data, sig) => {
@@ -39,7 +41,7 @@ describe('issuer.handleCredentialRequest', () => {
     expect(pid.endsWith('~')).toBe(true);
     await sdJwt.verify(pid, { currentDate: nowSec });
     const { header, payload } = (await sdJwt.decode(pid)).jwt;
-    expect(header).toMatchObject({ typ: 'dc+sd-jwt', alg: 'ES256', x5c: [b64(read('eudi-pid-signer.pem'))] });
+    expect(header).toMatchObject({ typ: 'dc+sd-jwt', alg: 'ES256', x5c: [Buffer.from(toDer(EUDI_PID_SIGNER_PEM)).toString('base64')] });
     expect(payload).toMatchObject({
       iss: ISSUER, vct: PID_CONFIGURATION_ID, iat: nowSec, nbf: nowSec, exp: nowSec + 86400, _sd_alg: 'sha-256',
     });
@@ -104,7 +106,7 @@ describe('issuer.handleCredentialRequest', () => {
     const credentialSigner = eudiPidSigner({ certificateChainPem: [leafPem], keyRef: pemKeyRef(leafKeyPem) });
     const { call, responseKey } = await build({ repositories: createRepositories({ session: { claims, credentialSigner } }) });
     const pid = await receivePid(await call(), responseKey);
-    expect(JSON.parse(Buffer.from(pid.split('.')[0], 'base64url')).x5c).toEqual([b64(leafPem)]);
+    expect(JSON.parse(Buffer.from(pid.split('.')[0], 'base64url')).x5c).toEqual([Buffer.from(toDer(leafPem)).toString('base64')]);
   });
 
   it('takes the vct of the offered credential configuration', async () => {
@@ -154,7 +156,7 @@ describe('issuer.handleCredentialRequest', () => {
         proofHeader: { kid: '2' },
       });
       const pids = await receivePids(await call(), responseKey);
-      pids.forEach((pid) => expect(JSON.parse(Buffer.from(pid.split('.')[0], 'base64url')).x5c).toEqual([b64(leafPem)]));
+      pids.forEach((pid) => expect(JSON.parse(Buffer.from(pid.split('.')[0], 'base64url')).x5c).toEqual([Buffer.from(toDer(leafPem)).toString('base64')]));
     });
 
     it('mints one PID per attested key, in key order, each with fresh salts', async () => {
@@ -382,7 +384,7 @@ describe('issuer.handleCredentialRequest', () => {
     ['alongside a Key Attestation', 'openid4vci-proof+jwt', false],
     ['under the long media type', 'application/openid4vci-proof+jwt', true],
   ])('rejects an x5c proof chaining to a Key Attestation Trust Anchor, %s, as invalid_proof', async (_what, typ, noAttestation) => {
-    const publicJwk = createPublicKey(read('test-wallet-provider-leaf.pem')).export({ format: 'jwk' });
+    const publicJwk = createPublicKey(WALLET_PROVIDER_LEAF_PEM).export({ format: 'jwk' });
     const credentialConfigurations = {
       [PID_CONFIGURATION_ID]: { ...config.credentialConfigurations[PID_CONFIGURATION_ID], keyAttestationRequired: false },
     };
@@ -395,7 +397,7 @@ describe('issuer.handleCredentialRequest', () => {
   });
   it('rejects a key attestation nonce that differs from the proof nonce', () => rejection({ attestationNonce: 'other' }, Oauth2ErrorCodes.InvalidProof));
   it('rejects a key attestation chaining to a wrong anchor', async () => {
-    const other = { ...config, keyAttestation: { ...config.keyAttestation, trustAnchors: [read('test-other-root.pem')] } };
+    const other = { ...config, keyAttestation: { ...config.keyAttestation, trustAnchors: [OTHER_ROOT_PEM] } };
     await rejection({ config: other }, Oauth2ErrorCodes.InvalidProof);
   });
   it('rejects a jwk-signed key attestation', async () => {

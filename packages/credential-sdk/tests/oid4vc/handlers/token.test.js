@@ -2,8 +2,9 @@ import { createPrivateKey } from 'node:crypto';
 import { Oauth2ErrorCodes, SupportedAuthenticationScheme } from '@openid4vc/oauth2';
 import { SignJWT, calculateJwkThumbprint, decodeJwt } from 'jose';
 
+import { OTHER_ROOT_PEM } from '../support/fixtures.js';
 import {
-  issuerConfig, newKey, now, nowSec, read, walletProvider,
+  issuerConfig, newKey, now, nowSec, walletProvider,
 } from '../support/helpers.js';
 import { generatedChain } from '../support/generated-chain.js';
 import { CLIENT_ID, dpop, walletAttestation } from '../support/wallet-items.js';
@@ -14,7 +15,6 @@ import {
 } from './token-request.js';
 
 const POP_JTI_KIND = 'client-attestation-pop';
-const OTHER_ROOT = read('test-other-root.pem');
 
 describe('issuer.handleTokenRequest', () => {
   it('answers a valid request with a DPoP-bound access token and redeems the code', async () => {
@@ -131,7 +131,7 @@ describe('issuer.handleTokenRequest', () => {
     });
 
     it('rejects an attestation from an unknown provider even when not required', () => {
-      const other = withWalletAttestation({ trustAnchors: [OTHER_ROOT] });
+      const other = withWalletAttestation({ trustAnchors: [OTHER_ROOT_PEM] });
       return rejection({ config: other }, Oauth2ErrorCodes.InvalidClient);
     });
   });
@@ -155,7 +155,7 @@ describe('issuer.handleTokenRequest', () => {
 
   it('rejects a WIA chaining to a wrong anchor', async () => {
     const other = issuerConfig();
-    other.walletAttestation.trustAnchors = [OTHER_ROOT];
+    other.walletAttestation.trustAnchors = [OTHER_ROOT_PEM];
     await rejection({ config: other }, Oauth2ErrorCodes.InvalidClient);
   });
 
@@ -235,7 +235,7 @@ describe('issuer.handleTokenRequest', () => {
 
   it('carries no WWW-Authenticate on the token endpoint, where the client does not use the Authorization header', async () => {
     const other = issuerConfig();
-    other.walletAttestation.trustAnchors = [OTHER_ROOT];
+    other.walletAttestation.trustAnchors = [OTHER_ROOT_PEM];
     const err = await rejection({ config: other }, Oauth2ErrorCodes.InvalidClient);
     expect(err.status).toBe(401);
     expect(err.headers?.['WWW-Authenticate']).toBeUndefined();

@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { OTHER_ROOT_PEM } from '../support/fixtures.js';
 import {
-  INVALID_KIDS, PID_CONFIGURATION_ID, EUDI_PID_SIGNER_KEY_REF, configNow, issuerConfig, jwkSigner, newKeyRef, pemKeyRef, read, eudiPidSigner,
+  INVALID_KIDS, PID_CONFIGURATION_ID, EUDI_PID_SIGNER_KEY_REF, configNow, issuerConfig, jwkSigner, newKeyRef, pemKeyRef, eudiPidSigner,
 } from '../support/helpers.js';
 import { generatedChain } from '../support/generated-chain.js';
 import { buildIssuer, createMemoryRepositories } from '../support/memory-repositories.js';
@@ -116,7 +117,7 @@ describe('issuer.createCredentialOffer', () => {
     });
 
     it('is rejected when its chain does not validate against the issuer trust anchors', async () => {
-      const otherRoot = issuerConfig({ metadataSigner: undefined, issuerTrustAnchors: [read('test-other-root.pem')] });
+      const otherRoot = issuerConfig({ metadataSigner: undefined, issuerTrustAnchors: [OTHER_ROOT_PEM] });
       const issuer = await buildIssuer(otherRoot, { repositories: createMemoryRepositories() });
       await expect(issuer.createCredentialOffer({ ...offer, credentialSigner: eudiPidSigner() })).rejects.toThrow();
     });

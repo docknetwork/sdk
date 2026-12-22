@@ -4,6 +4,7 @@
  * more strictly than the real wallet does. Everything it reaches goes through the given `fetch`.
  */
 import { X509Certificate, createHash, randomUUID } from 'node:crypto';
+import { toDer } from '@owf/x509';
 import { SdJwtVcInstance } from '@sd-jwt/sd-jwt-vc';
 import {
   calculateJwkThumbprint, compactDecrypt, compactVerify, decodeProtectedHeader, importJWK, jwtVerify,
@@ -19,20 +20,16 @@ const METADATA_ALGS = ['ES256', 'ES384', 'ES512'];
 const MAX_BATCH_KEYS = 10;
 const JWT_TYPE = 'application/jwt';
 
-const readCertificate = (cert) => new X509Certificate(cert.includes('-----BEGIN') ? cert : Buffer.from(cert, 'base64'));
-const toPkijs = (cert) => pkijs.Certificate.fromBER(readCertificate(cert).raw);
-const contentType = (res) => res.headers.get('content-type')?.split(';')[0].trim();
-
 /** The leaf's public JWK, once PKIjs validated the `x5c` chain against the CA anchors at `now`. */
 async function trustedLeafJwk(x5c, anchors, now) {
   if (!Array.isArray(x5c) || x5c.length === 0) throw new Error('missing x5c');
   const { result, resultMessage } = await new pkijs.CertificateChainValidationEngine({
-    trustedCerts: anchors.map(toPkijs),
-    certs: x5c.map(toPkijs).reverse(),
+    trustedCerts: anchors.map((cert) => pkijs.Certificate.fromBER(toDer(cert))),
+    certs: x5c.map((cert) => pkijs.Certificate.fromBER(toDer(cert))).reverse(),
     checkDate: now,
   }).verify();
   if (!result) throw new Error(`x5c chain is not trusted: ${resultMessage}`);
-  return readCertificate(x5c[0]).publicKey.export({ format: 'jwk' });
+  return new X509Certificate(toDer(x5c[0])).publicKey.export({ format: 'jwk' });
 }
 
 /** RFC 8414 §3: the well-known segment goes between the host and the identifier's path. */
@@ -74,7 +71,7 @@ export function createEudiWallet({
   /** Signed metadata only, checked as openid4vci-kt 0.14.1 does: typ, alg, trusted x5c, `sub`, `iat` present. */
   async function resolveIssuerMetadata(issuer) {
     const res = await fetch(wellKnown(issuer, 'openid-credential-issuer'), { headers: { Accept: JWT_TYPE } });
-    if (!res.ok || contentType(res) !== JWT_TYPE) throw new Error('Issuer metadata is not signed');
+    if (!res.ok || res.headers.get('content-type')?.split(';')[0].trim() !== JWT_TYPE) throw new Error('Issuer metadata is not signed');
     const jwt = await res.text();
     const { x5c, alg } = decodeProtectedHeader(jwt);
     if (!METADATA_ALGS.includes(alg)) throw new Error(`Unsupported metadata alg ${alg}`);
@@ -193,7 +190,9 @@ export function createEudiWallet({
           },
         }),
       });
-      if (!res.ok || contentType(res) !== JWT_TYPE) throw new Error(`Credential request failed: ${res.status} ${await res.text()}`);
+      if (!res.ok || res.headers.get('content-type')?.split(';')[0].trim() !== JWT_TYPE) {
+        throw new Error(`Credential request failed: ${res.status} ${await res.text()}`);
+      }
       const { plaintext } = await compactDecrypt(await res.text(), responseKey.privateKey);
       const { credentials } = JSON.parse(new TextDecoder().decode(plaintext));
       if (!Array.isArray(credentials) || credentials.length !== keyCount) throw new Error(`Expected ${keyCount} credentials`);

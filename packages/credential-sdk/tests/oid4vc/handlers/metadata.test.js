@@ -1,6 +1,8 @@
+import { toDer } from '@owf/x509';
 import { importX509, jwtVerify } from 'jose';
+import { EUDI_PID_SIGNER_PEM } from '../support/fixtures.js';
 import {
-  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, b64, issuerConfig, read, testKeys,
+  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, issuerConfig, testKeys,
 } from '../support/helpers.js';
 import { buildIssuer, createMemoryRepositories } from '../support/memory-repositories.js';
 
@@ -106,9 +108,8 @@ describe('issuer metadata', () => {
 
   it('signs the metadata once, with the metadata signer chain', async () => {
     const jwt = (await issuerPromise).signedIssuerMetadata;
-    const leaf = read('eudi-pid-signer.pem');
-    const { payload, protectedHeader } = await jwtVerify(jwt, await importX509(leaf, 'ES256'));
-    expect(protectedHeader).toMatchObject({ alg: 'ES256', typ: 'openidvci-issuer-metadata+jwt', x5c: [b64(leaf)] });
+    const { payload, protectedHeader } = await jwtVerify(jwt, await importX509(EUDI_PID_SIGNER_PEM, 'ES256'));
+    expect(protectedHeader).toMatchObject({ alg: 'ES256', typ: 'openidvci-issuer-metadata+jwt', x5c: [Buffer.from(toDer(EUDI_PID_SIGNER_PEM)).toString('base64')] });
     expect(payload).toMatchObject({ sub: issuerUrl, credential_issuer: issuerUrl });
   });
 

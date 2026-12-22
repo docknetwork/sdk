@@ -1,4 +1,6 @@
-import { createHash, createPrivateKey, generateKeyPairSync } from 'node:crypto';
+import {
+  createHash, createPrivateKey, createPublicKey, generateKeyPairSync,
+} from 'node:crypto';
 import { Oauth2ErrorCodes } from '@openid4vc/oauth2';
 import {
   calculateJwkThumbprint, compactVerify, decodeProtectedHeader, exportJWK, importX509,
@@ -6,7 +8,7 @@ import {
 import { SdJwtVcInstance } from '@sd-jwt/sd-jwt-vc';
 
 import {
-  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, newKeyRef, EUDI_PID_SIGNER_KEY_REF, b64, newKey, now, nowSec, pemKeyRef, read, testKeys, eudiPidSigner,
+  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, newKeyRef, EUDI_PID_SIGNER_KEY_REF, b64, newKey, now, nowSec, pemKeyRef, read, testKeys, eudiPidSigner, walletProvider,
 } from '../support/helpers.js';
 import { generatedChain } from '../support/generated-chain.js';
 import { Oauth2ServerErrorResponseError } from '../../../src/oid4vc/index.js';
@@ -226,8 +228,19 @@ describe('issuer.handleCredentialRequest', () => {
 
   it('rejects a proof iss that differs from the token client_id', () => rejection({ proofClaims: { iss: 'someone-else' } }, Oauth2ErrorCodes.InvalidProof));
 
-  it('rejects a missing authorization', () => rejection({ noAuth: true }, Oauth2ErrorCodes.InvalidToken, 401));
-  it('rejects a Bearer token', () => rejection({ scheme: 'Bearer' }, Oauth2ErrorCodes.InvalidToken, 401));
+  it.each([['no Authorization header', { noAuth: true }], ['a Bearer token', { scheme: 'Bearer' }]])(
+    'answers %s with a bare DPoP challenge and no error',
+    async (_what, o) => {
+      const { call, repositories } = await build(o);
+      const err = await call().catch((e) => e);
+      expect(err.status).toBe(401);
+      expect(err.headers).toEqual({ 'WWW-Authenticate': 'DPoP' });
+      expect(err.errorResponse).toEqual({});
+      expect(repositories.state.spentNonces).toEqual([]);
+      expect(repositories.state.spentSessions).toEqual([]);
+    },
+  );
+  it('rejects a DPoP Authorization header without a token', () => rejection({ accessToken: '' }, Oauth2ErrorCodes.InvalidToken, 401));
   it('rejects a token signed by another key', async () => {
     const other = await newKey();
     await rejection({ accessSigner: { ...(await exportJWK(other.privateKey)), kid: testKeys.get(config.accessTokenKeyRef).kid } }, Oauth2ErrorCodes.InvalidToken, 401);
@@ -320,8 +333,7 @@ describe('issuer.handleCredentialRequest', () => {
       [PID_CONFIGURATION_ID]: { ...config.credentialConfigurations[PID_CONFIGURATION_ID], keyAttestationRequired },
     });
     const optional = { ...config, credentialConfigurations: configurationsWith(false) };
-    const { keyAttestationProviders: _providers, ...withoutProviders } = config.trustAnchors;
-    const unsupported = { ...optional, trustAnchors: withoutProviders };
+    const unsupported = { ...optional, keyAttestation: undefined };
     const ownKey = async () => {
       const attested = await newKey();
       return { attested, noAttestation: true, proofHeader: { jwk: attested.jwk, kid: undefined } };
@@ -359,15 +371,31 @@ describe('issuer.handleCredentialRequest', () => {
   });
 
   it('rejects a proof that is not a JWT as invalid_proof', () => rejection({ proofs: ['not-a-jwt'] }, Oauth2ErrorCodes.InvalidProof, 400));
-  it('rejects a body that is neither JSON nor a JWE as invalid_request', async () => {
-    await rejection({ rawBody: 'not.a.jwe' }, Oauth2ErrorCodes.InvalidRequest, 400);
-    await rejection({ rawBody: ['x'] }, Oauth2ErrorCodes.InvalidRequest, 400);
-    await rejection({ rawBody: undefined }, Oauth2ErrorCodes.InvalidRequest, 400);
-    await rejection({ rawBody: '' }, Oauth2ErrorCodes.InvalidRequest, 400);
+  it('rejects a body that is neither JSON nor a JWE as invalid_credential_request', async () => {
+    await rejection({ rawBody: 'not.a.jwe' }, Oauth2ErrorCodes.InvalidCredentialRequest, 400);
+    await rejection({ rawBody: ['x'] }, Oauth2ErrorCodes.InvalidCredentialRequest, 400);
+    await rejection({ rawBody: undefined }, Oauth2ErrorCodes.InvalidCredentialRequest, 400);
+    await rejection({ rawBody: '' }, Oauth2ErrorCodes.InvalidCredentialRequest, 400);
+  });
+  it.each([
+    ['without a Key Attestation', 'openid4vci-proof+jwt', true],
+    ['alongside a Key Attestation', 'openid4vci-proof+jwt', false],
+    ['under the long media type', 'application/openid4vci-proof+jwt', true],
+  ])('rejects an x5c proof chaining to a Key Attestation Trust Anchor, %s, as invalid_proof', async (_what, typ, noAttestation) => {
+    const publicJwk = createPublicKey(read('test-wallet-provider-leaf.pem')).export({ format: 'jwk' });
+    const credentialConfigurations = {
+      [PID_CONFIGURATION_ID]: { ...config.credentialConfigurations[PID_CONFIGURATION_ID], keyAttestationRequired: false },
+    };
+    await rejection({
+      config: { ...config, credentialConfigurations },
+      attested: { jwk: publicJwk, privateKey: walletProvider.key },
+      noAttestation,
+      proofHeader: { typ, x5c: walletProvider.x5c, kid: undefined },
+    }, Oauth2ErrorCodes.InvalidProof, 400);
   });
   it('rejects a key attestation nonce that differs from the proof nonce', () => rejection({ attestationNonce: 'other' }, Oauth2ErrorCodes.InvalidProof));
   it('rejects a key attestation chaining to a wrong anchor', async () => {
-    const other = { ...config, trustAnchors: { ...config.trustAnchors, keyAttestationProviders: [read('test-other-root.pem')] } };
+    const other = { ...config, keyAttestation: { ...config.keyAttestation, trustAnchors: [read('test-other-root.pem')] } };
     await rejection({ config: other }, Oauth2ErrorCodes.InvalidProof);
   });
   it('rejects a jwk-signed key attestation', async () => {
@@ -378,14 +406,14 @@ describe('issuer.handleCredentialRequest', () => {
   });
   it.each([['RS256', 'rsa'], ['EdDSA', 'Ed25519']])('rejects a Key Attestation in the unsupported algorithm %s', async (alg, keyType) => {
     const chain = await generatedChain('digitalSignature', keyType, [now]);
-    const trustAnchors = { ...config.trustAnchors, keyAttestationProviders: [chain.caPem] };
+    const keyAttestation = { ...config.keyAttestation, trustAnchors: [chain.caPem] };
     await rejection({
-      config: { ...config, trustAnchors }, attestationKey: createPrivateKey(chain.leafKeyPem), attestationHeader: { alg, x5c: chain.leafX5c },
+      config: { ...config, keyAttestation }, attestationKey: createPrivateKey(chain.leafKeyPem), attestationHeader: { alg, x5c: chain.leafX5c },
     }, Oauth2ErrorCodes.InvalidProof);
   });
   it('rejects a key attestation older than 300 s', () => rejection({ attestationAge: 400 }, Oauth2ErrorCodes.InvalidProof));
   it('takes the Key Attestation maximum age from the configuration', async () => {
-    const limited = { ...config, keyAttestationMaxAgeSeconds: 600 };
+    const limited = { ...config, keyAttestation: { ...config.keyAttestation, maxAgeSeconds: 600 } };
     const { call } = await build({ config: limited, attestationAge: 400 });
     await expect(call()).resolves.toBeDefined();
     await rejection({ config: limited, attestationAge: 700 }, Oauth2ErrorCodes.InvalidProof);

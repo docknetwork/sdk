@@ -1,8 +1,9 @@
-import { createPublicKey } from 'node:crypto';
+import { createPublicKey, X509Certificate } from 'node:crypto';
 import { assertKeyAllowedForSignatureAlgorithm } from '@owf/jose';
+import { toDer } from '@owf/x509';
 import { SUPPORTED_SIGNING_ALGS } from './constants.js';
 import { verifyWith } from './key.js';
-import { readCertificate, verifyX5cChain } from './verify-x5c-chain.js';
+import { verifyX5cChain } from './verify-x5c-chain.js';
 
 /** @import { VerifyJwsCallback } from '@owf/jose' */
 /** @import { TrustAnchor } from './verify-x5c-chain.js' */
@@ -26,7 +27,7 @@ export function createVerifyJws({ trustAnchors, enforceHaipX5cRules, now }) {
     try {
       if (signer.method === 'x5c') await verifyX5cChain(signer.x5c, { trustAnchors, enforceHaipX5cRules, now });
       const publicKey = signer.method === 'x5c'
-        ? readCertificate(signer.x5c[0]).publicKey
+        ? new X509Certificate(toDer(signer.x5c[0])).publicKey
         : createPublicKey({ key: signer.publicJwk, format: 'jwk' });
       const signerJwk = signer.method === 'x5c' ? publicKey.export({ format: 'jwk' }) : signer.publicJwk;
       assertKeyAllowedForSignatureAlgorithm({ jwk: signerJwk, alg: signer.alg });

@@ -1,12 +1,12 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, X509Certificate } from 'node:crypto';
 import { Oauth2AuthorizationServer } from '@openid4vc/oauth2';
 import { Openid4vciIssuer } from '@openid4vc/openid4vci';
+import { toDer } from '@owf/x509';
 import { buildAuthorizationServerMetadata } from './authorization-server-metadata.js';
 import { buildCredentialIssuerMetadata } from './credential-issuer-metadata.js';
 import { isObject } from './claim-paths.js';
 import { SUPPORTED_CREDENTIAL_FORMATS, SUPPORTED_SIGNING_ALGS } from './constants.js';
 import { hash } from './hash.js';
-import { readCertificate } from './verify-x5c-chain.js';
 import { checkDecryptionKey, encryptJwe } from './jwe.js';
 import { loadKeyPair } from './key.js';
 import { accessTokenSignerConfig, checkSigner, createSigner } from './signer.js';
@@ -93,7 +93,7 @@ const checkTrustAnchors = (anchors, name) => {
   if (!Array.isArray(anchors) || anchors.length === 0) throw new Error(`${name} must be a non-empty list`);
   anchors.forEach((pem) => {
     let cert;
-    try { cert = readCertificate(pem); } catch { throw new Error(`${name} has an entry that is not a parsable certificate`); }
+    try { cert = new X509Certificate(toDer(pem)); } catch { throw new Error(`${name} has an entry that is not a parsable certificate`); }
     if (!cert.ca) throw new Error(`${name} has an entry that is not a CA certificate`);
     const { asymmetricKeyType, asymmetricKeyDetails } = cert.publicKey;
     if (!PKIJS_SUPPORTED_CA_KEYS.includes(asymmetricKeyDetails.namedCurve ?? asymmetricKeyType)) throw new Error(`${name} has a CA certificate whose key is not one of ${PKIJS_SUPPORTED_CA_KEYS.join(', ')}`);

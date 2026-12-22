@@ -48,8 +48,7 @@ describe('issuer metadata', () => {
       client_attestation_signing_alg_values_supported: ['ES256', 'ES384', 'ES512', 'ES256K', 'PS256', 'PS384', 'PS512', 'Ed25519', 'Ed448'],
       client_attestation_pop_signing_alg_values_supported: ['ES256', 'ES384', 'ES512', 'ES256K', 'PS256', 'PS384', 'PS512', 'Ed25519', 'Ed448'],
     });
-    const { walletAttestationProviders: _providers, ...anchors } = config.trustAnchors;
-    const bare = await buildIssuer(issuerConfig({ walletAttestationRequired: undefined, trustAnchors: anchors }), { repositories: createMemoryRepositories() });
+    const bare = await buildIssuer(issuerConfig({ walletAttestation: undefined }), { repositories: createMemoryRepositories() });
     expect(bare.authorizationServerMetadata).not.toHaveProperty('token_endpoint_auth_methods_supported');
     expect(bare.authorizationServerMetadata).not.toHaveProperty('client_attestation_signing_alg_values_supported');
     expect(bare.authorizationServerMetadata).not.toHaveProperty('client_attestation_pop_signing_alg_values_supported');
@@ -93,7 +92,8 @@ describe('issuer metadata', () => {
 
   it('advertises anonymous Pre-Authorized Code access only when Wallet Attestation is not required', async () => {
     expect((await issuerPromise).authorizationServerMetadata['pre-authorized_grant_anonymous_access_supported']).toBe(false);
-    const optional = await buildIssuer(issuerConfig({ walletAttestationRequired: false }), { repositories: createMemoryRepositories() });
+    const { trustAnchors } = issuerConfig().walletAttestation;
+    const optional = await buildIssuer(issuerConfig({ walletAttestation: { trustAnchors } }), { repositories: createMemoryRepositories() });
     expect(optional.authorizationServerMetadata['pre-authorized_grant_anonymous_access_supported']).toBe(true);
   });
 

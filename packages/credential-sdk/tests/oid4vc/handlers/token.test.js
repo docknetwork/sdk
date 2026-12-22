@@ -39,7 +39,7 @@ describe('issuer.handleTokenRequest', () => {
   });
 
   it('caps the Wallet Attestation lifetime at the configured value', async () => {
-    const limited = { ...config, walletAttestationMaxLifetimeSeconds: 600 };
+    const limited = { ...config, walletAttestation: { ...config.walletAttestation, maxLifetimeSeconds: 600 } };
     await rejection({ config: limited, wiaLifetime: 601 }, Oauth2ErrorCodes.InvalidClient);
     const { call } = await build({ config: limited, wiaLifetime: 600 });
     await expect(call()).resolves.toBeDefined();
@@ -96,18 +96,10 @@ describe('issuer.handleTokenRequest', () => {
   it('rejects a body without a grant type', () => rejection({ rawBody: { client_id: 'x' } }, Oauth2ErrorCodes.InvalidRequest));
   it.each([undefined, null, 'a=b', []])('rejects a body that is not a form object (%j)', (body) => rejection({ rawBody: body }, Oauth2ErrorCodes.InvalidRequest));
 
-  describe('Wallet Attestation providers', () => {
-    const withProviders = (providers, extra) => {
-      const { walletAttestationProviders: _providers, ...anchors } = config.trustAnchors;
-      return issuerConfig({
-        signedMetadata: false,
-        walletAttestationRequired: undefined,
-        trustAnchors: { ...anchors, ...(providers && { walletAttestationProviders: providers }) },
-        ...extra,
-      });
-    };
-    const notConfigured = withProviders();
-    const optional = withProviders(config.trustAnchors.walletAttestationProviders);
+  describe('the Wallet Attestation group', () => {
+    const withWalletAttestation = (group) => issuerConfig({ signedMetadata: false, walletAttestation: group });
+    const notConfigured = withWalletAttestation(undefined);
+    const optional = withWalletAttestation({ trustAnchors: config.walletAttestation.trustAnchors });
 
     it('ignores the attestation headers when not configured: no checks, no jti, no client_id', async () => {
       const { call, repositories } = await build({ config: notConfigured, wia: 'not-a-jwt', pop: 'not-a-jwt' });
@@ -139,7 +131,7 @@ describe('issuer.handleTokenRequest', () => {
     });
 
     it('rejects an attestation from an unknown provider even when not required', () => {
-      const other = withProviders([OTHER_ROOT]);
+      const other = withWalletAttestation({ trustAnchors: [OTHER_ROOT] });
       return rejection({ config: other }, Oauth2ErrorCodes.InvalidClient);
     });
   });
@@ -163,7 +155,7 @@ describe('issuer.handleTokenRequest', () => {
 
   it('rejects a WIA chaining to a wrong anchor', async () => {
     const other = issuerConfig();
-    other.trustAnchors.walletAttestationProviders = [OTHER_ROOT];
+    other.walletAttestation.trustAnchors = [OTHER_ROOT];
     await rejection({ config: other }, Oauth2ErrorCodes.InvalidClient);
   });
 
@@ -196,8 +188,8 @@ describe('issuer.handleTokenRequest', () => {
     const wia = await walletAttestation({
       provider: { x5c: chain.leafX5c, key: createPrivateKey(chain.leafKeyPem) }, cnfJwk: walletKey.jwk, now, header: { alg },
     });
-    const trustAnchors = { ...config.trustAnchors, walletAttestationProviders: [chain.caPem] };
-    await rejection({ config: { ...config, trustAnchors }, walletKey, wia }, Oauth2ErrorCodes.InvalidClient);
+    const walletAttestationGroup = { ...config.walletAttestation, trustAnchors: [chain.caPem] };
+    await rejection({ config: { ...config, walletAttestation: walletAttestationGroup }, walletKey, wia }, Oauth2ErrorCodes.InvalidClient);
   });
   it.each(['RS256', 'EdDSA'])('rejects a PoP in the unsupported algorithm %s', async (alg) => {
     const key = await newKey(alg);
@@ -243,7 +235,7 @@ describe('issuer.handleTokenRequest', () => {
 
   it('carries no WWW-Authenticate on the token endpoint, where the client does not use the Authorization header', async () => {
     const other = issuerConfig();
-    other.trustAnchors.walletAttestationProviders = [OTHER_ROOT];
+    other.walletAttestation.trustAnchors = [OTHER_ROOT];
     const err = await rejection({ config: other }, Oauth2ErrorCodes.InvalidClient);
     expect(err.status).toBe(401);
     expect(err.headers?.['WWW-Authenticate']).toBeUndefined();

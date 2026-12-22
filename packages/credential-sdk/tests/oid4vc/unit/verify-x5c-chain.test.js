@@ -1,5 +1,7 @@
 import { parseTrustAnchors, verifyX5cChain } from '../../../src/oid4vc/verify-x5c-chain.js';
-import { generatedChain, generatedChainWithIntermediate } from '../support/generated-chain.js';
+import {
+  generatedChain, generatedChainWithIntermediate, issueCertificate,
+} from '../support/generated-chain.js';
 
 describe('verifyX5cChain leaf key usage', () => {
   const verify = async (keyUsage) => {
@@ -52,8 +54,100 @@ describe('verifyX5cChain path validation', () => {
     await expect(verifyX5cChain(x5c, { trustAnchors: parseTrustAnchors([caPem]) })).resolves.toBeUndefined();
   });
 
+  it('rejects a leaf under an intermediate that has expired', async () => {
+    const then = new Date('2025-01-01T00:00:00Z');
+    const validAt = [then, new Date()];
+    const root = await issueCertificate('Test Lasting Root', { validAt });
+    const intermediate = await issueCertificate('Test Lapsed Intermediate', { issuer: root, validAt: [then] });
+    const leaf = await issueCertificate('Test Lasting Leaf', { issuer: intermediate, ca: false, validAt });
+    const x5c = [leaf.x5c, intermediate.x5c];
+    const trustAnchors = parseTrustAnchors([root.pem]);
+    await expect(verifyX5cChain(x5c, { trustAnchors, now: then })).resolves.toBeUndefined();
+    await expect(verifyX5cChain(x5c, { trustAnchors })).rejects.toThrow();
+  });
+
   it('rejects a leaf under an intermediate that is not a CA', async () => {
     const { caPem, x5c } = await generatedChainWithIntermediate(false);
     await expect(verifyX5cChain(x5c, { trustAnchors: parseTrustAnchors([caPem]) })).rejects.toThrow();
+  });
+});
+
+describe('verifyX5cChain with enforceHaipX5cRules on', () => {
+  let root;
+  let leaf;
+  let options;
+  beforeAll(async () => {
+    root = await issueCertificate('Test Root');
+    leaf = await issueCertificate('Test Leaf', { issuer: root, ca: false });
+    options = { trustAnchors: parseTrustAnchors([root.pem]), enforceHaipX5cRules: true };
+  });
+
+  it('accepts a list without the trust anchor', async () => {
+    await expect(verifyX5cChain([leaf.x5c], options)).resolves.toBeUndefined();
+  });
+
+  it('refuses a list with the trust anchor', async () => {
+    await expect(verifyX5cChain([leaf.x5c, root.x5c], options)).rejects.toThrow();
+  });
+});
+
+const verifyList = (certificates, trustAnchor) => verifyX5cChain(
+  certificates.map((certificate) => certificate.x5c),
+  { trustAnchors: parseTrustAnchors([trustAnchor.pem]) },
+);
+
+describe('verifyX5cChain list order', () => {
+  let root;
+  let intermediate;
+  let leaf;
+  beforeAll(async () => {
+    root = await issueCertificate('Test Root');
+    intermediate = await issueCertificate('Test Intermediate', { issuer: root });
+    leaf = await issueCertificate('Test Leaf', { issuer: intermediate, ca: false });
+  });
+
+  it('accepts a list that ends with the trusted root', async () => {
+    await expect(verifyList([leaf, intermediate, root], root)).resolves.toBeUndefined();
+  });
+
+  it('accepts a leaf alone when its intermediate is trusted', async () => {
+    await expect(verifyList([leaf], intermediate)).resolves.toBeUndefined();
+  });
+
+  it('ignores certificates after the trusted one', async () => {
+    await expect(verifyList([leaf, intermediate, root], intermediate)).resolves.toBeUndefined();
+  });
+
+  it('accepts the trusted root in a version signed by another root', async () => {
+    const otherRoot = await issueCertificate('Test Other Root');
+    const crossSignedRoot = await issueCertificate('Test Root', { issuer: otherRoot, key: root.key });
+    await expect(verifyList([leaf, intermediate, crossSignedRoot], root)).resolves.toBeUndefined();
+  });
+
+  it('accepts a renewed version of the trusted intermediate', async () => {
+    const renewed = await issueCertificate('Test Intermediate', { issuer: root, key: intermediate.key });
+    await expect(verifyList([leaf, renewed], intermediate)).resolves.toBeUndefined();
+  });
+
+  it('refuses a list in the wrong order', async () => {
+    await expect(verifyList([leaf, root, intermediate], root)).rejects.toThrow();
+  });
+
+  it('refuses three certificates that issued each other in a circle', async () => {
+    const a = await issueCertificate('A');
+    const b = await issueCertificate('B');
+    const c = await issueCertificate('C');
+    const leafFromA = await issueCertificate('Test Leaf', { issuer: a, ca: false });
+    const aFromB = await issueCertificate('A', { issuer: b, key: a.key });
+    const bFromC = await issueCertificate('B', { issuer: c, key: b.key });
+    const cFromA = await issueCertificate('C', { issuer: a, key: c.key });
+    await expect(verifyList([leafFromA, aFromB, bFromC, cFromA], root)).rejects.toThrow();
+  });
+});
+
+describe('verifyX5cChain self-signed signer', () => {
+  it('is refused, even when it is the trust anchor', async () => {
+    const signer = await issueCertificate('Test Signer');
+    await expect(verifyList([signer], signer)).rejects.toThrow();
   });
 });

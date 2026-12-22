@@ -97,7 +97,7 @@ describe('issuer.handleTokenRequest', () => {
   it.each([undefined, null, 'a=b', []])('rejects a body that is not a form object (%j)', (body) => rejection({ rawBody: body }, Oauth2ErrorCodes.InvalidRequest));
 
   describe('the Wallet Attestation group', () => {
-    const withWalletAttestation = (group) => issuerConfig({ signedMetadata: false, walletAttestation: group });
+    const withWalletAttestation = (group) => issuerConfig({ walletAttestation: group });
     const notConfigured = withWalletAttestation(undefined);
     const optional = withWalletAttestation({ trustAnchors: config.walletAttestation.trustAnchors });
 

@@ -94,12 +94,9 @@ export const issuerConfig = (overrides = {}) => ({
   accessTokenKeyRef: newKeyRef(),
   credentialRequestEncryption: { keyRef: REQUEST_ENCRYPTION_KEY_REF, required: true },
   credentialResponseEncryption: { required: true },
-  walletAttestationRequired: true,
-  trustAnchors: {
-    issuer: [read('pid-issuer-ca-02.pem')],
-    walletAttestationProviders: walletProviderCa(),
-    keyAttestationProviders: walletProviderCa(),
-  },
+  issuerTrustAnchors: [read('pid-issuer-ca-02.pem')],
+  walletAttestation: { trustAnchors: walletProviderCa(), required: true },
+  keyAttestation: { trustAnchors: walletProviderCa() },
   display: [{ name: 'Test Issuer', locale: 'en', logo: { uri: `${ISSUER}/oid4vc/issuer/logo.png`, alt_text: 'Test logo' } }],
   credentialConfigurations: {
     [PID_CONFIGURATION_ID]: {

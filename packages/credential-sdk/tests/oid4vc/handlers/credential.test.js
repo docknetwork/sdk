@@ -221,6 +221,11 @@ describe('issuer.handleCredentialRequest', () => {
     await expect(call()).resolves.toEqual(expect.any(String));
   });
 
+  it('accepts a proof that names its key by kid under the long media type', async () => {
+    const { call } = await build({ proofHeader: { typ: 'application/openid4vci-proof+jwt' } });
+    await expect(call()).resolves.toEqual(expect.any(String));
+  });
+
   it('accepts an access token without client_id, with or without a proof iss', async () => {
     const withIss = await build({ noClientId: true });
     await expect(withIss.call()).resolves.toBeDefined();

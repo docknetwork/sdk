@@ -30,6 +30,7 @@ export const walletProvider = {
   x5c: [Buffer.from(toDer(WALLET_PROVIDER_LEAF_PEM)).toString('base64')],
   key: importPKCS8(WALLET_PROVIDER_LEAF_KEY_PEM, 'ES256'),
 };
+export const x5cWithAnchor = [...walletProvider.x5c, Buffer.from(toDer(WALLET_PROVIDER_CA_PEM)).toString('base64')];
 
 export const ISSUER = 'https://issuer.example';
 export const PID_CONFIGURATION_ID = 'urn:eudi:pid:1';
@@ -46,6 +47,7 @@ export const eudiPidSigner = (overrides) => ({
   keyRef: EUDI_PID_SIGNER_KEY_REF,
   ...overrides,
 });
+export const signerWithAnchor = eudiPidSigner({ certificateChainPem: [EUDI_PID_SIGNER_PEM, PID_ISSUER_CA_PEM] });
 
 /** A fresh EC P-256 key pair as JWKs; both carry `header`, by default a random `kid`. */
 export const newKeyPair = (header) => {

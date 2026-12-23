@@ -42,10 +42,14 @@ export const parseTrustAnchors = (pems) => pems.map((pem) => {
  * @param {object} options
  * @param {Array<TrustAnchor>} options.trustAnchors CA certificates, as parsed by `parseTrustAnchors`.
  * @param {boolean} [options.enforceHaipX5cRules]
+ * @param {number} [options.maxX5cLength] The most certificates `x5c` may hold.
  * @param {Date} [options.now] Validation time, defaults to the current time.
  */
-export async function verifyX5cChain(x5c, { trustAnchors, enforceHaipX5cRules, now = new Date() }) {
+export async function verifyX5cChain(x5c, {
+  trustAnchors, enforceHaipX5cRules, maxX5cLength, now = new Date(),
+}) {
   if (!Array.isArray(x5c) || x5c.length === 0) throw new Error('x5c must be a non-empty array');
+  if (x5c.length > maxX5cLength) throw new RangeError(`x5c has more certificates than maxX5cLength (${maxX5cLength}) allows`);
   const chain = x5c.map((cert) => new X509Certificate(toDer(cert)));
   if (trustAnchors.length === 0) throw new Error('no trust anchors configured');
 

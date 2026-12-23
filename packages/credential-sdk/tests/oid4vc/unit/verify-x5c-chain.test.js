@@ -159,3 +159,27 @@ describe('verifyX5cChain self-signed signer', () => {
     await expect(verifyList([renewed], signer)).rejects.toThrow();
   });
 });
+
+describe('verifyX5cChain with maxX5cLength', () => {
+  let trustAnchors;
+  let x5c;
+  beforeAll(async () => {
+    const root = await issueCertificate('Test Root');
+    const intermediate = await issueCertificate('Test Intermediate', { issuer: root });
+    const leaf = await issueCertificate('Test Leaf', { issuer: intermediate, ca: false });
+    trustAnchors = parseTrustAnchors([root.pem]);
+    x5c = [leaf.x5c, intermediate.x5c];
+  });
+
+  it('accepts a list exactly as long as the limit', async () => {
+    await expect(verifyX5cChain(x5c, { trustAnchors, maxX5cLength: 2 })).resolves.toBeUndefined();
+  });
+
+  it('refuses a list with one certificate more than the limit', async () => {
+    await expect(verifyX5cChain(x5c, { trustAnchors, maxX5cLength: 1 })).rejects.toThrow();
+  });
+
+  it('refuses a list that is too long before parsing it', async () => {
+    await expect(verifyX5cChain(['not', 'certificates'], { trustAnchors, maxX5cLength: 1 })).rejects.toThrow(RangeError);
+  });
+});

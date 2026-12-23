@@ -383,7 +383,9 @@ describe('createIssuerConfig', () => {
   it('saves the defaults of the settings left out', async () => {
     const { trustAnchors } = issuerConfig().walletAttestation;
     const saved = await check(issuerConfig({ walletAttestation: { trustAnchors } }));
-    expect(saved).toMatchObject({ enforceHaipX5cRules: false, accessTokenTtlSeconds: 300, nonceTtlSeconds: 300 });
+    expect(saved).toMatchObject({
+      enforceHaipX5cRules: false, accessTokenTtlSeconds: 300, nonceTtlSeconds: 300, maxX5cLength: 10,
+    });
     expect(saved.walletAttestation).toEqual({ trustAnchors, required: false, maxLifetimeSeconds: 86400 });
     expect(saved.keyAttestation).toEqual({ trustAnchors: issuerConfig().keyAttestation.trustAnchors, maxAgeSeconds: 300 });
   });
@@ -410,7 +412,7 @@ describe('createIssuerConfig', () => {
     }));
   });
 
-  it.each(['accessTokenTtlSeconds', 'nonceTtlSeconds'])('accepts a positive integer %s and rejects anything else', async (key) => {
+  it.each(['accessTokenTtlSeconds', 'nonceTtlSeconds', 'maxX5cLength'])('accepts a positive integer %s and rejects anything else', async (key) => {
     await expect(check(issuerConfig({ [key]: 60 }))).resolves.toMatchObject({ [key]: 60 });
     await Promise.all([0, -1, 1.5, '60', null].map((value) => rejects(issuerConfig({ [key]: value }))));
   });

@@ -148,7 +148,9 @@ export async function handleCredentialRequest({
   config, repositories, trustAnchors, authorizationServerMetadata, libraryIssuerMetadata, jwks,
 }, { request: { headers, body }, now = new Date() }) {
   const { issuerUrl } = config;
-  const verifyJws = createVerifyJws({ trustAnchors: trustAnchors.keyAttestation, enforceHaipX5cRules: config.enforceHaipX5cRules, now });
+  const verifyJws = createVerifyJws({
+    trustAnchors: trustAnchors.keyAttestation, enforceHaipX5cRules: config.enforceHaipX5cRules, maxX5cLength: config.maxX5cLength, now,
+  });
   const callbacks = {
     hash,
     generateRandom: (length) => randomBytes(length),

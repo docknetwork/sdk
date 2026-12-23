@@ -93,7 +93,9 @@ export async function handleTokenRequest({
   const callbacks = {
     hash,
     generateRandom: (length) => randomBytes(length),
-    verifyJws: createVerifyJws({ trustAnchors: trustAnchors.walletAttestation, enforceHaipX5cRules: config.enforceHaipX5cRules, now }),
+    verifyJws: createVerifyJws({
+      trustAnchors: trustAnchors.walletAttestation, enforceHaipX5cRules: config.enforceHaipX5cRules, maxX5cLength: config.maxX5cLength, now,
+    }),
   };
   const server = new Oauth2AuthorizationServer({ callbacks });
   const request = { method: 'POST', url: `${issuerUrl}/token`, headers };

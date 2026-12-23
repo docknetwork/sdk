@@ -19,6 +19,7 @@ const DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 300;
 const DEFAULT_NONCE_TTL_SECONDS = 300;
 const DEFAULT_WALLET_ATTESTATION_MAX_LIFETIME_SECONDS = 86400;
 const DEFAULT_KEY_ATTESTATION_MAX_AGE_SECONDS = 300;
+const DEFAULT_MAX_X5C_LENGTH = 10;
 /** The CA keys PKIjs can verify certificates with: Node's curve name for EC keys, its key type for the others. */
 const PKIJS_SUPPORTED_CA_KEYS = ['rsa', 'rsa-pss', 'prime256v1', 'secp384r1', 'secp521r1'];
 
@@ -62,6 +63,8 @@ const PKIJS_SUPPORTED_CA_KEYS = ['rsa', 'rsa-pss', 'prime256v1', 'secp384r1', 's
  *   `SUPPORTED_SIGNING_ALGS`; default all of them.
  * @property {boolean} [enforceHaipX5cRules] Refuse an `x5c` that contains one of the Trust Anchors it is checked against, as HAIP
  *   requires; default false. Applies to the issuer's own `x5c` signers, Wallet Attestations and Key Attestations alike.
+ * @property {number} [maxX5cLength] The most certificates an `x5c` list may hold, the signer's included; default 10.
+ *   Applies to the issuer's own `x5c` signers, Wallet Attestations and Key Attestations alike.
  * @property {Array<string>} [issuerTrustAnchors] Needed for an `x5c` metadata signer, and by every Credential Offer,
  *   whose `x5c` credential signer is checked against these Trust Anchors.
  * @property {{trustAnchors: Array<string>, required: (boolean|undefined), maxLifetimeSeconds: (number|undefined)}} [walletAttestation]
@@ -182,6 +185,7 @@ const checkKeyAttestationPolicy = (config, entries) => {
 
 const applyConfigDefaults = ({
   enforceHaipX5cRules = false,
+  maxX5cLength = DEFAULT_MAX_X5C_LENGTH,
   accessTokenTtlSeconds = DEFAULT_ACCESS_TOKEN_TTL_SECONDS,
   nonceTtlSeconds = DEFAULT_NONCE_TTL_SECONDS,
   walletSigningAlgs = SUPPORTED_SIGNING_ALGS,
@@ -194,6 +198,7 @@ const applyConfigDefaults = ({
   return {
     ...input,
     enforceHaipX5cRules,
+    maxX5cLength,
     accessTokenTtlSeconds,
     nonceTtlSeconds,
     walletSigningAlgs,
@@ -220,6 +225,7 @@ function checkIssuerConfig(config) {
   checkAlgs(walletSigningAlgs, 'walletSigningAlgs');
   checkPositiveInteger(accessTokenTtlSeconds, 'accessTokenTtlSeconds');
   checkPositiveInteger(nonceTtlSeconds, 'nonceTtlSeconds');
+  checkPositiveInteger(config.maxX5cLength, 'maxX5cLength');
   if (batchSize !== undefined && !(Number.isInteger(batchSize) && batchSize >= 2)) {
     throw new Error('batchSize must be an integer of at least 2 (or unset)');
   }
@@ -255,7 +261,9 @@ export async function createIssuerConfig(input, { keyRepository, now = new Date(
     let metadataSigner;
     if (config.metadataSigner !== undefined) {
       const key = await loadKeyPair(keyRepository, config.metadataSigner?.keyRef);
-      await checkSigner(key, config.metadataSigner, { trustAnchors: config.issuerTrustAnchors, enforceHaipX5cRules: config.enforceHaipX5cRules, now });
+      await checkSigner(key, config.metadataSigner, {
+        trustAnchors: config.issuerTrustAnchors, enforceHaipX5cRules: config.enforceHaipX5cRules, maxX5cLength: config.maxX5cLength, now,
+      });
       metadataSigner = createSigner(key, config.metadataSigner);
     }
     const accessTokenConfig = accessTokenSignerConfig(config.accessTokenKeyRef);

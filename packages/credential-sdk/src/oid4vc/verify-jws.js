@@ -18,14 +18,21 @@ import { verifyX5cChain } from './verify-x5c-chain.js';
  * @param {Array<TrustAnchor>} options.trustAnchors
  *   CA certificates parsed by `parseTrustAnchors`, for `x5c` signers.
  * @param {boolean} [options.enforceHaipX5cRules]
+ * @param {number} [options.maxX5cLength]
  * @param {Date} [options.now] Chain validation time, defaults to the current time.
  * @returns {VerifyJwsCallback}
  */
-export function createVerifyJws({ trustAnchors, enforceHaipX5cRules, now }) {
+export function createVerifyJws({
+  trustAnchors, enforceHaipX5cRules, maxX5cLength, now,
+}) {
   return async (signer, { signingInputBytes, signature }) => {
     if (!SUPPORTED_SIGNING_ALGS.includes(signer.alg) || (signer.method !== 'x5c' && signer.method !== 'jwk')) return { verified: false };
     try {
-      if (signer.method === 'x5c') await verifyX5cChain(signer.x5c, { trustAnchors, enforceHaipX5cRules, now });
+      if (signer.method === 'x5c') {
+        await verifyX5cChain(signer.x5c, {
+          trustAnchors, enforceHaipX5cRules, maxX5cLength, now,
+        });
+      }
       const publicKey = signer.method === 'x5c'
         ? new X509Certificate(toDer(signer.x5c[0])).publicKey
         : createPublicKey({ key: signer.publicJwk, format: 'jwk' });

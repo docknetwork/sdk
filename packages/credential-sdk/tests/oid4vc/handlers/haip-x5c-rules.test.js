@@ -1,19 +1,12 @@
 import { Oauth2ErrorCodes } from '@openid4vc/oauth2';
-import { toDer } from '@owf/x509';
 import { createIssuerConfig } from '../../../src/oid4vc/index.js';
-import { PID_ISSUER_CA_PEM, WALLET_PROVIDER_CA_PEM } from '../support/fixtures.js';
 import {
-  PID_CONFIGURATION_ID, configNow, eudiPidSigner, issuerConfig, newKey, now, walletProvider,
+  PID_CONFIGURATION_ID, configNow, issuerConfig, newKey, now, signerWithAnchor, walletProvider, x5cWithAnchor,
 } from '../support/helpers.js';
 import { walletAttestation } from '../support/wallet-items.js';
 import { buildIssuer, createMemoryRepositories } from '../support/memory-repositories.js';
 import * as tokenRequest from './token-request.js';
 import * as credentialRequest from './credential-request.js';
-
-const signerWithAnchor = eudiPidSigner({
-  certificateChainPem: [...eudiPidSigner().certificateChainPem, PID_ISSUER_CA_PEM],
-});
-const x5cWithAnchor = [...walletProvider.x5c, Buffer.from(toDer(WALLET_PROVIDER_CA_PEM)).toString('base64')];
 
 describe('enforceHaipX5cRules, for a certificate list that contains its Trust Anchor', () => {
   describe('metadata signer, when the settings are saved', () => {

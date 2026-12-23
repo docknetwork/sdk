@@ -117,7 +117,9 @@ export function createIssuer(config, { repositories }) {
       validateClaimPaths(claims, selectivelyDisclosable);
       if (credentialSigner?.kind !== 'x5c') throw new Error('credentialSigner must be an x5c signer');
       const keyPair = await loadKeyPair(repositories.keys, credentialSigner.keyRef);
-      await checkSigner(keyPair, credentialSigner, { trustAnchors: config.issuerTrustAnchors, enforceHaipX5cRules: config.enforceHaipX5cRules, now });
+      await checkSigner(keyPair, credentialSigner, {
+        trustAnchors: config.issuerTrustAnchors, enforceHaipX5cRules: config.enforceHaipX5cRules, maxX5cLength: config.maxX5cLength, now,
+      });
       const advertised = issuerMetadata.credential_configurations_supported[credentialConfigurationId]?.credential_signing_alg_values_supported;
       const { alg } = keyPair;
       if (advertised && !advertised.includes(alg)) {

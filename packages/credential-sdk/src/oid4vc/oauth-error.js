@@ -9,11 +9,11 @@ import { Oauth2ServerErrorResponseError } from '@openid4vc/oauth2';
  * @param {string} [error]
  * @param {string} [description]
  * @param {object} [options]
- * @param {number} [options.status=400]
+ * @param {number} [options.status] The library's default is 400.
  * @param {string} [options.scheme]
  * @param {*} [options.cause]
  */
-export function oauthError(error, description, { status = 400, scheme, cause } = {}) {
+export function oauthError(error, description, { status, scheme, cause } = {}) {
   const challenge = error ? `${scheme} error="${error}"` : scheme;
   const headers = status === 401 && scheme ? { 'WWW-Authenticate': challenge } : {};
   return Object.assign(

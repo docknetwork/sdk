@@ -60,7 +60,8 @@ const PKIJS_SUPPORTED_CA_KEYS = ['rsa', 'rsa-pss', 'prime256v1', 'secp384r1', 's
  * @property {Array<string>} [walletSigningAlgs] The algorithms wallets and their providers may sign with: DPoP proofs, Wallet Attestations
  *   and their PoPs, credential proofs and Key Attestations. Advertised in the metadata and enforced. Non-empty list of
  *   `SUPPORTED_SIGNING_ALGS`; default all of them.
- * @property {boolean} [enforceHaipX5cRules]
+ * @property {boolean} [enforceHaipX5cRules] Refuse an `x5c` that contains one of the Trust Anchors it is checked against, as HAIP
+ *   requires; default false. Applies to the issuer's own `x5c` signers, Wallet Attestations and Key Attestations alike.
  * @property {Array<string>} [issuerTrustAnchors] Needed for an `x5c` metadata signer, and by every Credential Offer,
  *   whose `x5c` credential signer is checked against these Trust Anchors.
  * @property {{trustAnchors: Array<string>, required: (boolean|undefined), maxLifetimeSeconds: (number|undefined)}} [walletAttestation]

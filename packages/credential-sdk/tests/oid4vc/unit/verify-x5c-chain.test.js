@@ -1,7 +1,5 @@
 import { parseTrustAnchors, verifyX5cChain } from '../../../src/oid4vc/verify-x5c-chain.js';
-import {
-  generatedChain, generatedChainWithIntermediate, issueCertificate,
-} from '../support/generated-chain.js';
+import { generatedChain, issueCertificate } from '../support/generated-chain.js';
 
 describe('verifyX5cChain leaf key usage', () => {
   const verify = async (keyUsage) => {
@@ -50,8 +48,10 @@ describe('verifyX5cChain path validation', () => {
   });
 
   it('accepts a leaf under a CA intermediate', async () => {
-    const { caPem, x5c } = await generatedChainWithIntermediate(true);
-    await expect(verifyX5cChain(x5c, { trustAnchors: parseTrustAnchors([caPem]) })).resolves.toBeUndefined();
+    const root = await issueCertificate('Test Root');
+    const intermediate = await issueCertificate('Test Intermediate', { issuer: root });
+    const leaf = await issueCertificate('Test Leaf', { issuer: intermediate, ca: false });
+    await expect(verifyX5cChain([leaf.x5c, intermediate.x5c], { trustAnchors: parseTrustAnchors([root.pem]) })).resolves.toBeUndefined();
   });
 
   it('rejects a leaf under an intermediate that has expired', async () => {
@@ -67,8 +67,10 @@ describe('verifyX5cChain path validation', () => {
   });
 
   it('rejects a leaf under an intermediate that is not a CA', async () => {
-    const { caPem, x5c } = await generatedChainWithIntermediate(false);
-    await expect(verifyX5cChain(x5c, { trustAnchors: parseTrustAnchors([caPem]) })).rejects.toThrow();
+    const root = await issueCertificate('Test Root');
+    const intermediate = await issueCertificate('Test Intermediate', { issuer: root, ca: false });
+    const leaf = await issueCertificate('Test Leaf', { issuer: intermediate, ca: false });
+    await expect(verifyX5cChain([leaf.x5c, intermediate.x5c], { trustAnchors: parseTrustAnchors([root.pem]) })).rejects.toThrow();
   });
 });
 
@@ -149,5 +151,11 @@ describe('verifyX5cChain self-signed signer', () => {
   it('is refused, even when it is the trust anchor', async () => {
     const signer = await issueCertificate('Test Signer');
     await expect(verifyList([signer], signer)).rejects.toThrow();
+  });
+
+  it('is refused when it is a renewed version of the trust anchor', async () => {
+    const signer = await issueCertificate('Test Signer');
+    const renewed = await issueCertificate('Test Signer', { key: signer.key });
+    await expect(verifyList([renewed], signer)).rejects.toThrow();
   });
 });

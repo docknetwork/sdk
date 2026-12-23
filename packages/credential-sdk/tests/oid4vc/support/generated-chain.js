@@ -87,29 +87,6 @@ export async function generatedCaWithKey(keyType) {
   return cert.pem;
 }
 
-/**
- * A fresh P-256 root, an intermediate it signed and a leaf the intermediate signed, all valid now.
- * @param {boolean} intermediateIsCa Whether the intermediate's basic constraints mark it as a CA.
- * @returns {Promise<{ caPem: string, x5c: string[] }>} `x5c` is leaf first, then the intermediate.
- */
-export async function generatedChainWithIntermediate(intermediateIsCa) {
-  const validAt = [new Date()];
-  const spkiOf = async (key) => new Uint8Array(await webcrypto.subtle.exportKey('spki', key.publicKey));
-  const rootKey = await webcrypto.subtle.generateKey(CA_ALG, true, ['sign', 'verify']);
-  const intermediateKey = await webcrypto.subtle.generateKey(CA_ALG, true, ['sign', 'verify']);
-  const leafKey = await webcrypto.subtle.generateKey(CA_ALG, true, ['sign', 'verify']);
-  const root = await buildCertificate({
-    cn: 'Test Root', spki: await spkiOf(rootKey), issuer: { key: rootKey }, basicConstraints: { cA: true }, validAt,
-  });
-  const intermediate = await buildCertificate({
-    cn: 'Test Intermediate', spki: await spkiOf(intermediateKey), issuer: { key: rootKey, certificate: root }, basicConstraints: { cA: intermediateIsCa }, validAt,
-  });
-  const leaf = await buildCertificate({
-    cn: 'Test Leaf', spki: await spkiOf(leafKey), issuer: { key: intermediateKey, certificate: intermediate }, keyUsage: ['digitalSignature'], validAt,
-  });
-  return { caPem: root.pem, x5c: [leaf, intermediate].map((cert) => Buffer.from(cert.der).toString('base64')) };
-}
-
 export async function issueCertificate(cn, {
   issuer, ca = true, key, validAt = [new Date()],
 } = {}) {

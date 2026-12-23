@@ -375,7 +375,7 @@ describe('createIssuerConfig', () => {
       await rejects(withAnchor(await generatedCaWithKey(keyType)));
     });
 
-    it.each(['P-256', 'P-384', 'rsa', 'rsa-pss'])('can have a %s key', async (keyType) => {
+    it.each(['P-256', 'P-384', 'P-521', 'rsa', 'rsa-pss'])('can have a %s key', async (keyType) => {
       await expect(check(withAnchor(await generatedCaWithKey(keyType)))).resolves.toBeDefined();
     });
   });

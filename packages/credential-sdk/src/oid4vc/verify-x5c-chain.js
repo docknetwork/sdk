@@ -2,8 +2,6 @@ import { X509Certificate } from 'node:crypto';
 import { parseCertificate, toDer } from '@owf/x509';
 import * as pkijs from 'pkijs';
 
-const toPkijs = (cert) => pkijs.Certificate.fromBER(cert.raw);
-
 /** The candidates that issued `certificate`, by name and signature; one PKIjs cannot check did not issue it. */
 const issuersAmong = async (candidates, certificate) => {
   const issued = await Promise.all(candidates.map(async (candidate) => {
@@ -27,7 +25,7 @@ const issuersAmong = async (candidates, certificate) => {
  */
 export const parseTrustAnchors = (pems) => pems.map((pem) => {
   const cert = new X509Certificate(toDer(pem));
-  return { certificate: toPkijs(cert), fingerprint256: cert.fingerprint256 };
+  return { certificate: pkijs.Certificate.fromBER(cert.raw), fingerprint256: cert.fingerprint256 };
 });
 
 /**
@@ -66,7 +64,7 @@ export async function verifyX5cChain(x5c, {
     throw new Error('leaf certificate lacks the digitalSignature key usage');
   }
 
-  const certs = chain.map(toPkijs);
+  const certs = chain.map((cert) => pkijs.Certificate.fromBER(cert.raw));
   const trustedCerts = trustAnchors.map((a) => a.certificate);
   const findIssuer = async (certificate) => {
     const anchors = await issuersAmong(trustedCerts, certificate);

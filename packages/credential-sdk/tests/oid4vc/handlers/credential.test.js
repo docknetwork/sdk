@@ -434,6 +434,11 @@ describe('issuer.handleCredentialRequest', () => {
     await rejection({ attested, proofAlg: alg }, Oauth2ErrorCodes.InvalidProof);
   });
   it('rejects an unknown credential_configuration_id', () => rejection({ body: { credential_configuration_id: 'urn:nope' } }, Oauth2ErrorCodes.UnknownCredentialConfiguration));
+  it('ignores a format sent with the credential_configuration_id', async () => {
+    const { call } = await build({ body: { format: 'dc+sd-jwt' } });
+    await expect(call()).resolves.toEqual(expect.any(String));
+  });
+  it('rejects a format without a credential_configuration_id', () => rejection({ body: { credential_configuration_id: undefined, format: 'dc+sd-jwt', vct: PID_CONFIGURATION_ID } }, Oauth2ErrorCodes.InvalidCredentialRequest, 400));
   it('rejects a credential_identifier', () => rejection({ body: { credential_configuration_id: undefined, credential_identifier: 'id-1' } }, Oauth2ErrorCodes.UnknownCredentialIdentifier));
   it('rejects response-encryption parameters in a body that is not encrypted', () => rejection({ jwe: false }, Oauth2ErrorCodes.InvalidEncryptionParameters));
   it('rejects a missing credential_response_encryption', () => rejection({ noResponseEncryption: true }, Oauth2ErrorCodes.InvalidEncryptionParameters));

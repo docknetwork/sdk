@@ -37,7 +37,7 @@ async function verifyAccessToken(callbacks, {
   } catch (error) {
     if (!(error instanceof Oauth2ResourceUnauthorizedError)) throw error;
     if (request.headers.get('Authorization')?.split(' ')[0].toLowerCase() !== 'dpop') {
-      throw oauthError(undefined, undefined, { status: 401, scheme: SupportedAuthenticationScheme.DPoP, cause: error });
+      throw oauthError(undefined, 'The request has no DPoP access token', { status: 401, scheme: SupportedAuthenticationScheme.DPoP, cause: error });
     }
     const [header] = error.wwwAuthenticateHeaders;
     throw oauthError(header?.error ?? Oauth2ErrorCodes.InvalidToken, header?.error_description ?? 'Invalid access token', {
@@ -76,7 +76,8 @@ async function parseRequest(openid4vciIssuer, body, libraryIssuerMetadata) {
 function checkRequestShape(parsed, config) {
   const raw = parsed.credentialRequest;
   if (raw.credential_identifier) throw oauthError(Oauth2ErrorCodes.UnknownCredentialIdentifier, 'Unknown credential_identifier');
-  if (!Object.hasOwn(config.credentialConfigurations, parsed.credentialConfigurationId) || raw.format) {
+  if (raw.credential_configuration_id === undefined) throw oauthError(Oauth2ErrorCodes.InvalidCredentialRequest, 'credential_configuration_id is required');
+  if (!Object.hasOwn(config.credentialConfigurations, parsed.credentialConfigurationId)) {
     throw oauthError(Oauth2ErrorCodes.UnknownCredentialConfiguration, 'Unknown credential_configuration_id');
   }
   const jwts = parsed.proofs?.jwt;
@@ -116,7 +117,7 @@ async function verifyProof(openid4vciIssuer, {
       issuerMetadata: libraryIssuerMetadata,
     });
   } catch (e) {
-    throw oauthError(Oauth2ErrorCodes.InvalidProof, e.message, { cause: e });
+    throw oauthError(Oauth2ErrorCodes.InvalidProof, e.errorResponse?.error_description ?? 'Invalid proof', { cause: e });
   }
 }
 

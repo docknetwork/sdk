@@ -255,6 +255,7 @@ function checkIssuerConfig(config) {
  */
 export async function createIssuerConfig(input, { keyRepository, now = new Date() }) {
   try {
+    if (!isObject(input)) throw new Error('the issuer input config must be an object');
     const config = applyConfigDefaults(input);
     checkIssuerConfig(config);
     config.issuerUrl = config.issuerUrl.replace(/\/+$/, '');

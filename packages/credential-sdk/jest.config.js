@@ -8,10 +8,10 @@ export default {
   testTimeout: 30000,
   testEnvironment: "./tests/test-environment",
   transform: {
-    "^.+\\.(ts|js)$": ["babel-jest", { rootMode: "upward" }],
+    "^.+\\.(ts|js|mjs)$": ["babel-jest", { rootMode: "upward" }],
   },
   transformIgnorePatterns: [
-    "/node_modules/(?!@polkadot|@babel|multiformats|@docknetwork|@stablelib)",
+    "/node_modules/(?!@polkadot|@babel|multiformats|@docknetwork|@stablelib|@openid4vc|@owf|@sd-jwt|dcql|pkijs|asn1js|@peculiar/utils|@peculiar/asn1-schema|@peculiar/asn1-x509|bytestreamjs|@noble|jose)",
   ],
   workerIdleMemoryLimit: "1G",
   verbose: true,

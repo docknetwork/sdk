@@ -33,7 +33,7 @@
     "url": "https://github.com/docknetwork/sdk"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.12.0"
   },
   "dependencies": {
     "@astronautlabs/jsonpath": "^1.1.2",
@@ -42,18 +42,26 @@
     "@docknetwork/crypto-wasm-ts": "^0.63.0",
     "@docknetwork/vc-delegation-engine": "1.0.4",
     "@juanelas/base64": "^1.1.5",
+    "@openid4vc/oauth2": "0.11.0",
+    "@openid4vc/openid4vci": "0.11.0",
+    "@owf/identity-common": "0.9.0",
+    "@owf/jose": "0.9.0",
+    "@owf/x509": "0.9.0",
+    "@sd-jwt/sd-jwt-vc": "0.25.1",
     "@sphereon/pex": "^5.0.0-unstable.28",
     "@sphereon/ssi-sdk-ext.did-resolver-jwk": "^0.26.0",
     "@transmute/ed25519-key-pair": "0.7.0-unstable.82",
     "@transmute/jose-ld": "0.7.0-unstable.82",
     "@transmute/secp256k1-key-pair": "0.7.0-unstable.82",
     "@transmute/web-crypto-key-pair": "0.7.0-unstable.82",
+    "asn1js": "4.1.0",
     "base64url": "^3.0.1",
     "blake2b": "2.1.4",
     "blakejs": "^1.2.1",
     "bs58": "^5.0.0",
     "deep-equal": "^2.2.3",
     "js-sha256": "^0.11.0",
+    "jose": "6.2.18",
     "json-canonicalize": "1.0.4",
     "json-stringify-deterministic": "^1.0.12",
     "jsonld": "^6.0.0",
@@ -63,6 +71,7 @@
     "mrklt": "^0.2.0",
     "multiformats": "^9.5.4",
     "n3": "^1.17.4",
+    "pkijs": "4.0.1",
     "rify": "^0.7.1",
     "semver": "^7.6.0",
     "uuid": "^10.0.0",

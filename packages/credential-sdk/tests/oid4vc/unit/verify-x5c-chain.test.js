@@ -27,6 +27,14 @@ describe('verifyX5cChain leaf binding', () => {
     const x5c = [evil, trusted.leafX5c[0], evil];
     await expect(verifyX5cChain(x5c, { trustAnchors: parseTrustAnchors([trusted.caPem]) })).rejects.toThrow();
   });
+
+  it('rejects a trusted non-root signer when the validated path starts at a root listed after it', async () => {
+    const otherRoot = await issueCertificate('Test Other Root');
+    const signer = await issueCertificate('Test Trusted Signer', { issuer: otherRoot });
+    const unrelated = await issueCertificate('Test Unrelated Root');
+    const trustAnchors = parseTrustAnchors([signer.pem, unrelated.pem]);
+    await expect(verifyX5cChain([signer.x5c], { trustAnchors })).rejects.toThrow();
+  });
 });
 
 describe('verifyX5cChain path validation', () => {

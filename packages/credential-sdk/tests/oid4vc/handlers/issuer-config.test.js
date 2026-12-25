@@ -4,8 +4,9 @@ import { createIssuer, createIssuerConfig } from '../../../src/oid4vc/index.js';
 import { SUPPORTED_SIGNING_ALGS } from '../../../src/oid4vc/constants.js';
 import { buildIssuer, createMemoryRepositories } from '../support/memory-repositories.js';
 import { generatedCaWithKey, generatedChain } from '../support/generated-chain.js';
+import { EUDI_PID_SIGNER_PEM, OTHER_ROOT_PEM, WALLET_PROVIDER_CA_PEM } from '../support/fixtures.js';
 import {
-  INVALID_KIDS, PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, EUDI_PID_SIGNER_KEY_REF, configNow, issuerConfig, jwkSigner, newKeyPair, newKeyRef, pemKeyRef, read, testKeys, eudiPidSigner,
+  INVALID_KIDS, PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, EUDI_PID_SIGNER_KEY_REF, configNow, issuerConfig, jwkSigner, newKeyPair, newKeyRef, pemKeyRef, testKeys, eudiPidSigner,
 } from '../support/helpers.js';
 
 const check = (config, keyRepository = createMemoryRepositories().keys) => createIssuerConfig(config, { keyRepository, now: configNow });
@@ -93,34 +94,29 @@ describe('createIssuerConfig', () => {
   );
 
   describe('signer keys', () => {
-    const slots = ['metadataSigner'];
-    const distinctConfig = () => issuerConfig({ metadataSigner: jwkSigner() });
-    const withSigner = (config, slot, signer) => ({ ...config, [slot]: signer });
-
-    it.each(slots)('rejects %s key that is not in the repository', (slot) => {
-      const config = distinctConfig();
-      return rejects(config, repositoryWith(config[slot].keyRef, undefined));
+    it('rejects a metadata signer key that is not in the repository', () => {
+      const metadataSigner = jwkSigner();
+      return rejects(issuerConfig({ metadataSigner }), repositoryWith(metadataSigner.keyRef, undefined));
     });
 
-    it.each(slots)('rejects %s key that is not a JWK', (slot) => {
-      const config = distinctConfig();
-      return rejects(config, repositoryWith(config[slot].keyRef, '-----BEGIN PRIVATE KEY-----'));
+    it('rejects a metadata signer key that is not a JWK', () => {
+      const metadataSigner = jwkSigner();
+      return rejects(issuerConfig({ metadataSigner }), repositoryWith(metadataSigner.keyRef, '-----BEGIN PRIVATE KEY-----'));
     });
 
-    it.each(slots)('rejects a %s key of a type outside the algorithm table', (slot) => {
-      const config = distinctConfig();
-      return rejects(withSigner(config, slot, { ...config[slot], keyRef: 'x25519' }), repositoryWith('x25519', { ...unsupportedKey.export({ format: 'jwk' }), kid: 'k' }));
+    it('rejects a metadata signer key of a type outside the algorithm table', () => {
+      const metadataSigner = jwkSigner();
+      return rejects(issuerConfig({ metadataSigner }), repositoryWith(metadataSigner.keyRef, { ...unsupportedKey.export({ format: 'jwk' }), kid: 'k' }));
     });
 
     it('rejects a x5c signer whose key does not match its leaf certificate', async () => {
-      const mismatched = eudiPidSigner({ keyRef: newKeyRef() });
-      await rejects(withSigner(issuerConfig(), 'metadataSigner', mismatched));
+      await rejects(issuerConfig({ metadataSigner: eudiPidSigner({ keyRef: newKeyRef() }) }));
     });
 
     it('rejects a signer without a Key Reference, including the old nested key object', async () => {
       const { keyRef, ...noKeyRef } = eudiPidSigner();
-      await rejects(withSigner(issuerConfig(), 'metadataSigner', noKeyRef));
-      await rejects(withSigner(issuerConfig(), 'metadataSigner', { ...noKeyRef, key: { keyRef } }));
+      await rejects(issuerConfig({ metadataSigner: noKeyRef }));
+      await rejects(issuerConfig({ metadataSigner: { ...noKeyRef, key: { keyRef } } }));
     });
 
     it('publishes a jwk metadata signer under its stored kid in the header', async () => {
@@ -150,7 +146,7 @@ describe('createIssuerConfig', () => {
   })));
 
   it('rejects a signer chain that does not validate against the issuer trust anchor', () => rejects(issuerConfig({
-    trustAnchors: { ...issuerConfig().trustAnchors, issuer: [read('test-other-root.pem')] },
+    issuerTrustAnchors: [OTHER_ROOT_PEM],
   })));
 
   it('rejects an expired signer chain and one not yet valid', async () => {
@@ -164,7 +160,7 @@ describe('createIssuerConfig', () => {
       const leafSigner = eudiPidSigner({ certificateChainPem: [leafPem], keyRef: pemKeyRef(leafKeyPem) });
       return issuerConfig({
         metadataSigner: leafSigner,
-        trustAnchors: { ...issuerConfig().trustAnchors, issuer: [caPem] },
+        issuerTrustAnchors: [caPem],
       });
     };
 
@@ -182,7 +178,7 @@ describe('createIssuerConfig', () => {
   });
 
   it('rejects a leaf certificate configured as its own trust anchor', () => rejects(issuerConfig({
-    trustAnchors: { ...issuerConfig().trustAnchors, issuer: [read('eudi-pid-signer.pem')] },
+    issuerTrustAnchors: [EUDI_PID_SIGNER_PEM],
   })));
 
   describe('request-encryption key', () => {
@@ -287,18 +283,16 @@ describe('createIssuerConfig', () => {
     });
   });
 
-  describe('trustAnchors.issuer', () => {
-    const { issuer: _issuer, ...noIssuer } = issuerConfig().trustAnchors;
+  describe('issuerTrustAnchors', () => {
+    it('is required by an x5c metadata signer', () => rejects(issuerConfig({ issuerTrustAnchors: undefined })));
 
-    it('is rejected when given but empty', () => rejects(issuerConfig({ trustAnchors: { ...noIssuer, issuer: [] } })));
-
-    it('is required by an x5c metadata signer', () => expect(check(issuerConfig({ trustAnchors: noIssuer }))).rejects.toThrow());
-
-    it('is not needed without a metadata signer', () => expect(check(issuerConfig({ metadataSigner: undefined, trustAnchors: noIssuer }))).resolves.toBeDefined());
+    it('is not needed without a metadata signer', () => expect(check(issuerConfig({ metadataSigner: undefined, issuerTrustAnchors: undefined }))).resolves.toBeDefined());
 
     it('is not needed by a jwk metadata signer', async () => {
-      await expect(check(issuerConfig({ metadataSigner: jwkSigner(), trustAnchors: { ...noIssuer, issuer: [read('pid-issuer-ca-02.pem')] } }))).resolves.toBeDefined();
+      await expect(check(issuerConfig({ metadataSigner: jwkSigner(), issuerTrustAnchors: undefined }))).resolves.toBeDefined();
     });
+
+    it.each([[[]], [['garbage']], [null]])('rejects %j as issuer trust anchors', (issuerTrustAnchors) => rejects(issuerConfig({ metadataSigner: undefined, issuerTrustAnchors })));
   });
 
   describe('credential_signing_alg_values_supported', () => {
@@ -353,36 +347,61 @@ describe('createIssuerConfig', () => {
     it.each([[[]], [['RS256']], [['ES256', 'none']], ['ES256']])('rejects %j', (algs) => rejects(issuerConfig({ walletSigningAlgs: algs })));
   });
 
-  it('treats Wallet Attestation providers as optional, but not when required', async () => {
-    const { walletAttestationProviders: _providers, ...anchors } = issuerConfig().trustAnchors;
-    await expect(check(issuerConfig({ walletAttestationRequired: undefined, trustAnchors: anchors }))).resolves.toBeDefined();
-    await expect(check(issuerConfig({ walletAttestationRequired: false, trustAnchors: anchors }))).resolves.toBeDefined();
-    await rejects(issuerConfig({ walletAttestationRequired: true, trustAnchors: anchors }));
+  describe('walletAttestation', () => {
+    it('can be left out', async () => {
+      await expect(check(issuerConfig({ walletAttestation: undefined }))).resolves.toBeDefined();
+    });
+
+    it.each([
+      [null], [{}], [{ trustAnchors: [] }], [{ trustAnchors: ['garbage'] }],
+    ])('rejects %j as walletAttestation', (walletAttestation) => rejects(issuerConfig({ walletAttestation })));
   });
 
-  it.each(['issuer', 'walletAttestationProviders', 'keyAttestationProviders'])(
-    'rejects empty or unparsable %s trust anchors',
-    async (key) => {
-      const base = issuerConfig().trustAnchors;
-      await rejects(issuerConfig({ trustAnchors: { ...base, [key]: [] } }));
-      await rejects(issuerConfig({ trustAnchors: { ...base, [key]: ['garbage'] } }));
-    },
-  );
+  describe('keyAttestation', () => {
+    it.each([
+      [null], [{}], [{ trustAnchors: [] }], [{ trustAnchors: ['garbage'] }],
+    ])('rejects %j as keyAttestation', (keyAttestation) => rejects(issuerConfig({ keyAttestation })));
+  });
+
+  describe('trust anchor certificate', () => {
+    const withAnchor = (pem) => issuerConfig({ walletAttestation: { trustAnchors: [WALLET_PROVIDER_CA_PEM, pem] } });
+
+    it('must be a CA', async () => {
+      const { leafPem } = await generatedChain();
+      await rejects(withAnchor(leafPem));
+    });
+
+    it.each(['secp256k1', 'Ed25519', 'Ed448', 'brainpoolP256r1'])('cannot have a %s key', async (keyType) => {
+      await rejects(withAnchor(await generatedCaWithKey(keyType)));
+    });
+
+    it.each(['P-256', 'P-384', 'P-521', 'rsa', 'rsa-pss'])('can have a %s key', async (keyType) => {
+      await expect(check(withAnchor(await generatedCaWithKey(keyType)))).resolves.toBeDefined();
+    });
+  });
+
+  it('saves the defaults of the settings left out', async () => {
+    const { trustAnchors } = issuerConfig().walletAttestation;
+    const saved = await check(issuerConfig({ walletAttestation: { trustAnchors } }));
+    expect(saved).toMatchObject({
+      enforceHaipX5cRules: false, accessTokenTtlSeconds: 300, nonceTtlSeconds: 300, maxX5cLength: 10,
+    });
+    expect(saved.walletAttestation).toEqual({ trustAnchors, required: false, maxLifetimeSeconds: 86400 });
+    expect(saved.keyAttestation).toEqual({ trustAnchors: issuerConfig().keyAttestation.trustAnchors, maxAgeSeconds: 300 });
+  });
 
   const withKeyAttestation = (required, c = issuerConfig().credentialConfigurations[PID_CONFIGURATION_ID]) => (
     { ...c, keyAttestationRequired: required }
   );
-  const { keyAttestationProviders: _providers, ...withoutProviders } = issuerConfig().trustAnchors;
-
-  it('accepts a config without Key Attestation Trust Anchors', async () => {
+  it('accepts a config without the Key Attestation group', async () => {
     await check(issuerConfig({
-      trustAnchors: withoutProviders,
+      keyAttestation: undefined,
       credentialConfigurations: { [PID_CONFIGURATION_ID]: withKeyAttestation(false) },
     }));
   });
 
-  it('rejects keyAttestationRequired without Key Attestation Trust Anchors', async () => {
-    await rejects(issuerConfig({ trustAnchors: withoutProviders }));
+  it('rejects keyAttestationRequired without the Key Attestation group', async () => {
+    await rejects(issuerConfig({ keyAttestation: undefined }));
   });
 
   it('rejects batchSize when a credential configuration does not require Key Attestation', async () => {
@@ -393,34 +412,19 @@ describe('createIssuerConfig', () => {
     }));
   });
 
-  it.each(['issuer', 'walletAttestationProviders', 'keyAttestationProviders'])(
-    'rejects a non-CA certificate in the %s trust anchors',
-    async (key) => {
-      const { leafPem } = await generatedChain();
-      const base = issuerConfig().trustAnchors;
-      await rejects(issuerConfig({ trustAnchors: { ...base, [key]: [...base[key], leafPem] } }));
-    },
-  );
-
-  describe.each(['issuer', 'walletAttestationProviders', 'keyAttestationProviders'])('%s trust anchor key type', (key) => {
-    const withAnchor = async (keyType) => {
-      const base = issuerConfig().trustAnchors;
-      return issuerConfig({ trustAnchors: { ...base, [key]: [...base[key], await generatedCaWithKey(keyType)] } });
-    };
-
-    it.each(['secp256k1', 'Ed25519', 'Ed448', 'brainpoolP256r1'])('rejects a %s CA', async (keyType) => rejects(await withAnchor(keyType)));
-
-    it.each(['P-256', 'P-384', 'rsa', 'rsa-pss'])('accepts a %s CA', async (keyType) => {
-      await expect(check(await withAnchor(keyType))).resolves.toBeDefined();
-    });
-  });
-
-  it.each([
-    'accessTokenTtlSeconds', 'nonceTtlSeconds', 'walletAttestationMaxLifetimeSeconds', 'keyAttestationMaxAgeSeconds',
-  ])('accepts a positive integer %s and rejects anything else', async (key) => {
+  it.each(['accessTokenTtlSeconds', 'nonceTtlSeconds', 'maxX5cLength'])('accepts a positive integer %s and rejects anything else', async (key) => {
     await expect(check(issuerConfig({ [key]: 60 }))).resolves.toMatchObject({ [key]: 60 });
     await Promise.all([0, -1, 1.5, '60', null].map((value) => rejects(issuerConfig({ [key]: value }))));
   });
+
+  it.each([['walletAttestation', 'maxLifetimeSeconds'], ['keyAttestation', 'maxAgeSeconds']])(
+    'accepts a positive integer %s.%s and rejects anything else',
+    async (group, key) => {
+      const withValue = (value) => issuerConfig({ [group]: { ...issuerConfig()[group], [key]: value } });
+      await expect(check(withValue(60))).resolves.toMatchObject({ [group]: { [key]: 60 } });
+      await Promise.all([0, -1, 1.5, '60', null].map((value) => rejects(withValue(value))));
+    },
+  );
 
   it.each([
     ['empty', {}],

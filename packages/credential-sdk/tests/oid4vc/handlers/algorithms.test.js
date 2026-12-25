@@ -39,7 +39,9 @@ describe.each(CASES)('%s end to end', (alg, curve, hash) => {
     const config = issuerConfig({
       metadataSigner: { kind: 'jwk', keyRef },
       accessTokenKeyRef: keyRef,
-      trustAnchors: { issuer: [issuerChain.caPem], walletAttestationProviders: [providerChain.caPem], keyAttestationProviders: [providerChain.caPem] },
+      issuerTrustAnchors: [issuerChain.caPem],
+      walletAttestation: { trustAnchors: [providerChain.caPem], required: true },
+      keyAttestation: { trustAnchors: [providerChain.caPem] },
       credentialConfigurations: {
         [PID_CONFIGURATION_ID]: { ...issuerConfig().credentialConfigurations[PID_CONFIGURATION_ID], credential_signing_alg_values_supported: ALL_ALGS },
       },
@@ -114,7 +116,9 @@ describe('a stored alg that cannot sign', () => {
   };
   const save = (chain, keyRef) => createIssuerConfig(issuerConfig({
     metadataSigner: { kind: 'jwk', keyRef },
-    trustAnchors: { issuer: [chain.caPem], walletAttestationProviders: [chain.caPem], keyAttestationProviders: [chain.caPem] },
+    issuerTrustAnchors: [chain.caPem],
+    walletAttestation: { trustAnchors: [chain.caPem], required: true },
+    keyAttestation: { trustAnchors: [chain.caPem] },
   }), { keyRepository: createMemoryRepositories().keys, now: configNow });
 
   it.each([['rsa', 'RS256'], ['rsa', 'EdDSA'], ['P-256', 'ES384'], ['P-256', 'PS256'], ['rsa', 'ES256'], ['Ed25519', 'Ed448'], ['rsa', 'Ed25519'], ['Ed448', 'PS256']])('refuses a %s key stored with %s at save and at offer creation', async (curve, alg) => {

@@ -1,7 +1,4 @@
-/**
- * Protocol values and lifetime defaults. The fixed values are not caller-configurable; `DEFAULT_LIFETIMES` are
- * the defaults of the optional Issuer Configuration lifetimes.
- */
+/** Fixed protocol values. */
 import { constants } from 'node:crypto';
 import { JwaContentEncryptionAlgorithm, JwaKeyManagementAlgorithm, JwaSignatureAlgorithm } from '@owf/jose';
 
@@ -14,7 +11,8 @@ export const JTI_RETENTION_SECONDS = MAX_PROOF_AGE_SECONDS + SKEW_SECONDS;
 /** The headers a Wallet Attestation travels in; ignored when no Wallet Attestation providers are configured. */
 export const WALLET_ATTESTATION_HEADER = 'OAuth-Client-Attestation';
 export const WALLET_ATTESTATION_POP_HEADER = 'OAuth-Client-Attestation-PoP';
-export const PROOF_TYP = 'openid4vci-proof+jwt';
+/** The `typ` header of a key proof JWT (OpenID4VCI 1.0 Appendix F.1). */
+export const KEY_PROOF_JWT_TYP = 'openid4vci-proof+jwt';
 
 /** The Node hash of each supported JWS algorithm; one entry per supported algorithm. EdDSA signs the message itself: no separate hash. */
 export const SIGNING_HASHES = {
@@ -56,10 +54,3 @@ export const ENCRYPTION_USAGE = { alg: ENCRYPTION_ALG, use: 'enc' };
 export const ENCRYPTION_ENCS = [JwaContentEncryptionAlgorithm.A128GCM, JwaContentEncryptionAlgorithm.A256GCM];
 /** The credential formats a credential configuration may declare: the ones we can mint. */
 export const SUPPORTED_CREDENTIAL_FORMATS = ['dc+sd-jwt'];
-/** Defaults of the optional lifetimes of the Issuer Configuration. */
-export const DEFAULT_LIFETIMES = {
-  accessTokenTtlSeconds: 300,
-  nonceTtlSeconds: 300,
-  walletAttestationMaxLifetimeSeconds: 86400,
-  keyAttestationMaxAgeSeconds: 300,
-};

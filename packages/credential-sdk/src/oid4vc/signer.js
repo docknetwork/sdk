@@ -29,10 +29,13 @@ const toX5c = (chainPem) => chainPem.map((pem) => new X509Certificate(pem).raw.t
  * is the key and which validates against the issuer trust anchors. Requests skip it and only create the signer.
  * @param {KeyPair} keyPair The config's key, from `loadKeyPair`.
  * @param {SignerConfig} config
- * @param {{ trustAnchors: (string[]|undefined), now: (Date|undefined) }} [context] Needed for an `x5c` signer only.
+ * @param {{ trustAnchors: (string[]|undefined), enforceHaipX5cRules: (boolean|undefined), maxX5cLength: (number|undefined), now: (Date|undefined) }} [context]
+ *   The issuer trust anchors, the HAIP switch, the `x5c` length limit and the time; needed for an `x5c` signer only.
  * @throws {Error} naming the failed check, and the Key Reference once the kind is known
  */
-export async function checkSigner(keyPair, config, { trustAnchors, now } = {}) {
+export async function checkSigner(keyPair, config, {
+  trustAnchors, enforceHaipX5cRules, maxX5cLength, now,
+} = {}) {
   const kind = config?.kind;
   if (kind !== 'x5c' && kind !== 'jwk') throw new Error(`unknown signer kind: ${kind}`);
   const { keyRef, publicKey, alg } = keyPair;
@@ -45,7 +48,7 @@ export async function checkSigner(keyPair, config, { trustAnchors, now } = {}) {
     throw new Error(`private key "${keyRef}" signs with ${alg}, which does not fit the key: ${e.message}`);
   }
   if (kind === 'jwk') return;
-  if (trustAnchors === undefined) throw new Error(`x5c signer of private key "${keyRef}" needs trustAnchors.issuer`);
+  if (trustAnchors === undefined) throw new Error(`x5c signer of private key "${keyRef}" needs issuerTrustAnchors`);
   let x5c;
   try {
     x5c = toX5c(config.certificateChainPem);
@@ -55,7 +58,9 @@ export async function checkSigner(keyPair, config, { trustAnchors, now } = {}) {
   if (x5c.length === 0) throw new Error(`x5c signer of private key "${keyRef}" needs a non-empty PEM certificate chain`);
   if (!publicKey.equals(new X509Certificate(Buffer.from(x5c[0], 'base64')).publicKey)) throw new Error(`private key "${keyRef}" does not match the public key of its leaf certificate`);
   try {
-    await verifyX5cChain(x5c, { trustAnchors: parseTrustAnchors(trustAnchors), now });
+    await verifyX5cChain(x5c, {
+      trustAnchors: parseTrustAnchors(trustAnchors), enforceHaipX5cRules, maxX5cLength, now,
+    });
   } catch (e) {
     throw new Error(`x5c signer of private key "${keyRef}": certificate chain does not validate against the issuer trust anchors: ${e.message}`);
   }

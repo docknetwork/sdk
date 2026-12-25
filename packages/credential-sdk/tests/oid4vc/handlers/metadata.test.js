@@ -1,6 +1,8 @@
+import { toDer } from '@owf/x509';
 import { importX509, jwtVerify } from 'jose';
+import { EUDI_PID_SIGNER_PEM } from '../support/fixtures.js';
 import {
-  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, b64, issuerConfig, read, testKeys,
+  PID_CONFIGURATION_ID, REQUEST_ENCRYPTION_KEY_REF, issuerConfig, testKeys,
 } from '../support/helpers.js';
 import { buildIssuer, createMemoryRepositories } from '../support/memory-repositories.js';
 
@@ -48,8 +50,7 @@ describe('issuer metadata', () => {
       client_attestation_signing_alg_values_supported: ['ES256', 'ES384', 'ES512', 'ES256K', 'PS256', 'PS384', 'PS512', 'Ed25519', 'Ed448'],
       client_attestation_pop_signing_alg_values_supported: ['ES256', 'ES384', 'ES512', 'ES256K', 'PS256', 'PS384', 'PS512', 'Ed25519', 'Ed448'],
     });
-    const { walletAttestationProviders: _providers, ...anchors } = config.trustAnchors;
-    const bare = await buildIssuer(issuerConfig({ walletAttestationRequired: undefined, trustAnchors: anchors }), { repositories: createMemoryRepositories() });
+    const bare = await buildIssuer(issuerConfig({ walletAttestation: undefined }), { repositories: createMemoryRepositories() });
     expect(bare.authorizationServerMetadata).not.toHaveProperty('token_endpoint_auth_methods_supported');
     expect(bare.authorizationServerMetadata).not.toHaveProperty('client_attestation_signing_alg_values_supported');
     expect(bare.authorizationServerMetadata).not.toHaveProperty('client_attestation_pop_signing_alg_values_supported');
@@ -93,7 +94,8 @@ describe('issuer metadata', () => {
 
   it('advertises anonymous Pre-Authorized Code access only when Wallet Attestation is not required', async () => {
     expect((await issuerPromise).authorizationServerMetadata['pre-authorized_grant_anonymous_access_supported']).toBe(false);
-    const optional = await buildIssuer(issuerConfig({ walletAttestationRequired: false }), { repositories: createMemoryRepositories() });
+    const { trustAnchors } = issuerConfig().walletAttestation;
+    const optional = await buildIssuer(issuerConfig({ walletAttestation: { trustAnchors } }), { repositories: createMemoryRepositories() });
     expect(optional.authorizationServerMetadata['pre-authorized_grant_anonymous_access_supported']).toBe(true);
   });
 
@@ -106,9 +108,8 @@ describe('issuer metadata', () => {
 
   it('signs the metadata once, with the metadata signer chain', async () => {
     const jwt = (await issuerPromise).signedIssuerMetadata;
-    const leaf = read('eudi-pid-signer.pem');
-    const { payload, protectedHeader } = await jwtVerify(jwt, await importX509(leaf, 'ES256'));
-    expect(protectedHeader).toMatchObject({ alg: 'ES256', typ: 'openidvci-issuer-metadata+jwt', x5c: [b64(leaf)] });
+    const { payload, protectedHeader } = await jwtVerify(jwt, await importX509(EUDI_PID_SIGNER_PEM, 'ES256'));
+    expect(protectedHeader).toMatchObject({ alg: 'ES256', typ: 'openidvci-issuer-metadata+jwt', x5c: [Buffer.from(toDer(EUDI_PID_SIGNER_PEM)).toString('base64')] });
     expect(payload).toMatchObject({ sub: issuerUrl, credential_issuer: issuerUrl });
   });
 

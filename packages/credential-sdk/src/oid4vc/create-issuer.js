@@ -78,8 +78,8 @@ export function createIssuer(config, { repositories }) {
     config,
     repositories,
     trustAnchors: {
-      walletAttestationProviders: parseTrustAnchors(config.trustAnchors.walletAttestationProviders ?? []),
-      keyAttestationProviders: config.trustAnchors.keyAttestationProviders && parseTrustAnchors(config.trustAnchors.keyAttestationProviders),
+      walletAttestation: parseTrustAnchors(config.walletAttestation?.trustAnchors ?? []),
+      keyAttestation: parseTrustAnchors(config.keyAttestation?.trustAnchors ?? []),
     },
     authorizationServerMetadata,
     libraryIssuerMetadata,
@@ -95,7 +95,7 @@ export function createIssuer(config, { repositories }) {
     /**
      * A Credential Offer for one credential configuration, with a Pre-Authorized Code grant. Checks the
      * configuration, `claims`, the Claim paths and the credential signer (key in the Key Repository and matching its leaf,
-     * chain validating against `trustAnchors.issuer`, algorithm in the configuration's `credential_signing_alg_values_supported` when set) before anything is stored, and rejects with a plain `Error` naming the failed check.
+     * chain validating against `issuerTrustAnchors`, algorithm in the configuration's `credential_signing_alg_values_supported` when set) before anything is stored, and rejects with a plain `Error` naming the failed check.
      * @param {object} options
      * @param {string} options.credentialConfigurationId
      * @param {string} [options.preAuthorizedCode] Generated when omitted; store the offer under the code in the returned
@@ -117,7 +117,9 @@ export function createIssuer(config, { repositories }) {
       validateClaimPaths(claims, selectivelyDisclosable);
       if (credentialSigner?.kind !== 'x5c') throw new Error('credentialSigner must be an x5c signer');
       const keyPair = await loadKeyPair(repositories.keys, credentialSigner.keyRef);
-      await checkSigner(keyPair, credentialSigner, { trustAnchors: config.trustAnchors.issuer, now });
+      await checkSigner(keyPair, credentialSigner, {
+        trustAnchors: config.issuerTrustAnchors, enforceHaipX5cRules: config.enforceHaipX5cRules, maxX5cLength: config.maxX5cLength, now,
+      });
       const advertised = issuerMetadata.credential_configurations_supported[credentialConfigurationId]?.credential_signing_alg_values_supported;
       const { alg } = keyPair;
       if (advertised && !advertised.includes(alg)) {

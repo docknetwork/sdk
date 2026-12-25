@@ -41,7 +41,7 @@ async function verifyWallet(server, {
     expectedTxCode: offer.txCode,
     ...(walletAttestationConfigured && {
       clientAttestation: {
-        required: Boolean(config.walletAttestationRequired),
+        required: config.walletAttestation.required,
         allowedSkewInSeconds: SKEW_SECONDS,
         expectedClientId: parsed.accessTokenRequest.client_id,
         ...parsed.clientAttestation,
@@ -54,7 +54,7 @@ async function verifyWallet(server, {
   });
   await preventDpopReplay(request.headers, repositories.jtis);
   if (!verified.clientAttestation) return { dpop: verified.dpop };
-  checkWalletAttestation(verified.clientAttestation, config.walletAttestationMaxLifetimeSeconds, config.walletSigningAlgs);
+  checkWalletAttestation(verified.clientAttestation, config.walletAttestation.maxLifetimeSeconds, config.walletSigningAlgs);
   await preventWalletAttestationReplay(verified.clientAttestation, repositories.jtis);
   return { dpop: verified.dpop, clientId: verified.clientAttestation.clientAttestation.payload.sub };
 }
@@ -83,7 +83,7 @@ export async function handleTokenRequest({
   config, repositories, trustAnchors, authorizationServerMetadata,
 }, { request: { headers: requestHeaders, body }, now = new Date() }) {
   const { issuerUrl } = config;
-  const walletAttestationConfigured = config.trustAnchors.walletAttestationProviders !== undefined;
+  const walletAttestationConfigured = config.walletAttestation !== undefined;
   let headers = requestHeaders;
   if (!walletAttestationConfigured) {
     headers = new Headers(requestHeaders);
@@ -93,7 +93,9 @@ export async function handleTokenRequest({
   const callbacks = {
     hash,
     generateRandom: (length) => randomBytes(length),
-    verifyJws: createVerifyJws({ trustAnchors: trustAnchors.walletAttestationProviders, now }),
+    verifyJws: createVerifyJws({
+      trustAnchors: trustAnchors.walletAttestation, enforceHaipX5cRules: config.enforceHaipX5cRules, maxX5cLength: config.maxX5cLength, now,
+    }),
   };
   const server = new Oauth2AuthorizationServer({ callbacks });
   const request = { method: 'POST', url: `${issuerUrl}/token`, headers };

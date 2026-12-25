@@ -3,9 +3,10 @@
  * `header` override single members (an `undefined` value drops one). Keys are `{ privateKey, jwk }`
  * as `newKey` makes them; a provider is `{ key, x5c }` like `walletProvider`.
  */
-import { KeyObject, randomUUID, sign as nodeSign } from 'node:crypto';
+import {
+  KeyObject, createHash, randomUUID, sign as nodeSign,
+} from 'node:crypto';
 import { CompactEncrypt, SignJWT, importJWK } from 'jose';
-import { sha256 } from './helpers.js';
 
 /** The client id the EUDI Android reference wallet sends. */
 export const CLIENT_ID = 'eudiw-abca';
@@ -41,7 +42,7 @@ export const attestationPop = ({
 export const dpop = ({
   key, htu, now, accessToken, claims, header,
 }) => sign({
-  htm: 'POST', htu, jti: randomUUID(), iat: seconds(now), ...(accessToken && { ath: sha256(accessToken).toString('base64url') }), ...claims,
+  htm: 'POST', htu, jti: randomUUID(), iat: seconds(now), ...(accessToken && { ath: createHash('sha256').update(accessToken).digest('base64url') }), ...claims,
 }, { typ: 'dpop+jwt', jwk: key.jwk, ...header }, key.privateKey);
 
 /** Key Attestation over `attestedJwks`, signed by the Wallet Provider. */
